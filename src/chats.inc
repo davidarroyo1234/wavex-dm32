@@ -75,6 +75,19 @@ static void chat_seen(void)		// the chat open is read: in the Inbox too
 			if (inbox[j].type == IN_DMR && !strcmp(inbox[j].from, f) && starts(m->text, inbox[j].text)) inbox_read(j);
 	}
 }
+static uint32_t chat_via_sig(void) { return rv.hz ^ (uint32_t)rv.mode << 28 ^ (uint32_t)rv.ts << 24 ^ (uint32_t)rv.name[0] << 16 ^ (uint32_t)rv.name[1]; }
+static void chat_via(void)		// under the title: the channel (or VFO), frequency and slot the texts go out on
+{
+	char t[80], *p;
+	int ok = radio_dmr_in_use();
+	if (!ok) p = put_s(t, "Not on DMR: texts can't go out");
+	else {
+		p = put_s(t, "Via "); p = put_s(p, radio_is_vfo() ? "VFO" : rv.name); p = put_s(p, "  ");
+		p = put_freq(p, rv.hz, 3); p = put_s(p, "  TS"); put_u(p, rv.ts ? rv.ts : 1, 1, ' ');
+	}
+	gfx_fill(0, 46, SAFE_W, 16, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 46, t, ok ? C_DIM : C_ORANGE, C_BG);
+}
 static void chat_draw(int full)
 {
 	char t[80], *p;
@@ -83,16 +96,17 @@ static void chat_draw(int full)
 		char nm[40]; put_peer(nm, chat_peer, chat_grp); app_title(nm);
 	}
 	chat_seen();
-	gfx_fill(0, 46, SAFE_W, 208, C_BG);
+	chat_via();
+	gfx_fill(0, 62, SAFE_W, 192, C_BG);
 	int idx[DMR_NMSG], n = 0;
 	for (int i = 0; i < dmr_nmsg; i++) if (in_chat(&dmr_msgs[i], chat_peer, chat_grp)) idx[n++] = i;
 	if (chat_scroll > n - 1) chat_scroll = n > 0 ? n - 1 : 0;
 	if (!n) {
 		p = put_s(t, chat_grp ? "To talk group " : "To ID "); put_u(p, chat_peer, 1, ' ');
-		empty_card_at(60, IC_CHAT, C_GREEN, "No texts yet", "Type below, OK sends it", t);
+		empty_card_at(68, IC_CHAT, C_GREEN, "No texts yet", "Type below, OK sends it", t);
 	}
 	int y = 250;
-	for (int j = n - 1 - chat_scroll; j >= 0 && y > 60; j--) {
+	for (int j = n - 1 - chat_scroll; j >= 0 && y > 76; j--) {
 		const dmr_msg_t *m = &dmr_msgs[idx[j]];
 		char ln[3][52];
 		int lines = text_wrap(m->text, ln), w = 0;
@@ -102,12 +116,12 @@ static void chat_draw(int full)
 		if (m->mine) {		// the time, and how it went
 			p = put_hhmm(t, m->at); p = put_s(p, "  ");
 			put_s(p, m->st == DMR_ST_FAILED ? "Not sent" : m->st == DMR_ST_SENT ? "Sent" : "Sending...");
-			if (y - 12 - h < 52) break;
+			if (y - 12 - h < 64) break;
 			gfx_text_r(&f_tiny, 214, y - 12, t, m->st == DMR_ST_FAILED ? C_RED : C_DIM, C_BG);
 		} else {		// in a talk group, who wrote it
 			p = t; if (chat_grp) { p = put_who(p, m->src); p = put_s(p, "  "); }
 			put_hhmm(p, m->at);
-			if (y - 12 - h < 52) break;
+			if (y - 12 - h < 64) break;
 			gfx_text(&f_tiny, 10, y - 12, t, C_DIM, C_BG);
 		}
 		y -= 14 + h;

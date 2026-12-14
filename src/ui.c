@@ -4798,6 +4798,7 @@ void ui_tick(uint32_t ms)
 		if (screen == S_APP && app_id == A_P25) p25_draw(0);
 		{ static uint32_t ts1, ts2; if (screen == S_APP && app_id == A_TEXT && (wxt.seq != ts1 || dmr_msg_seq != ts2)) { ts1 = wxt.seq; ts2 = dmr_msg_seq; text_draw(0); } }
 		{ static uint32_t cs; if (screen == S_APP && app_id == A_CHATS && dmr_msg_seq != cs) { cs = dmr_msg_seq; if (chv == CV_CHAT) chat_draw(0); else if (chv == CV_LIST) chats_draw(); } }	// Chats: a text in, or yours sent
+		{ static uint32_t vs; if (screen == S_APP && app_id == A_CHATS && chv == CV_CHAT && chat_via_sig() != vs) { vs = chat_via_sig(); chat_via(); } }	// another channel: says where texts go now
 		{ static uint32_t sig_seen; if (screen == S_APP && app_id == A_SIGNALS && an_heard.seq != sig_seen) { sig_seen = an_heard.seq; signals_draw(0); } }
 		if (screen == S_HOME && rv.mode == 6 && !entry[0] && !chn_entry[0] && !toast_ms) {
 			static uint32_t ysig;
