@@ -336,7 +336,7 @@ static void sats_key(int k)
 	look_t L;
 	int force = 0;
 	if (k == K_UP || k == K_DOWN) { sat_page = (uint8_t)((sat_page + (k == K_DOWN ? 1 : 2)) % 3); sat_detail(1); return; }
-	if (k == K_OK) { sat_tuned = 1; force = 1; }
+	if (k == K_OK) { radio_sat_begin(); sat_tuned = 1; force = 1; }	// (FM; Back puts back what the radio was on)
 	else if (k == K_STAR || k == K_HASH) { int v = sat_trim + (k == K_HASH ? 500 : -500); sat_trim = (int16_t)(v > 5000 ? 5000 : v < -5000 ? -5000 : v); force = 1; }
 	else if (k == K_0 && satdefs[sat_view].tone) { sat_arm = !sat_arm; force = 1; toast(sat_arm ? "Tone 74.4 Hz (arms SO-50)" : "The satellite's tone"); }
 	else return;

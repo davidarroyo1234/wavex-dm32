@@ -1026,6 +1026,27 @@ static void cat_tick(uint32_t ms)
 	if (cat_pend && !txing) radio_cat_tune(cat_prx, cat_ptx);
 	if (cat_keep_ms && (cat_keep_ms = cat_keep_ms > ms ? cat_keep_ms - ms : 0) == 0) remember();
 }
+// The Satellites app: what the radio was on (a channel, or the VFO in DMR, FM, SSB...) kept while it follows a satellite,
+// then put back. Following one, the VFO is plain FM: left in DMR, the split made the radio take the satellite for a DMR
+// repeater, try to wake it and give "Repeater didn't answer"
+static struct { int on, vfo, zone, idx, dmr, ssb, am, rpt; uint8_t wide; uint32_t hz; int32_t offs; uint16_t tone, rtone; } sat_was;
+void radio_sat_begin(void)
+{
+	if (sat_was.on) return;
+	sat_was.on = 1; sat_was.vfo = vfo; sat_was.zone = zone; sat_was.idx = idx; sat_was.dmr = vfo_dmr; sat_was.ssb = vfo_ssb; sat_was.am = vfo_am;
+	sat_was.rpt = rpt_mode; sat_was.wide = vfo_wide; sat_was.hz = vfo_hz; sat_was.offs = vfo_offset; sat_was.tone = vfo_tone; sat_was.rtone = vfo_rtone;
+	if (scanning) radio_scan(0);
+	vfo = 1; vfo_dmr = 0; vfo_ssb = 0; vfo_am = 0; rpt_mode = 0;
+}
+void radio_sat_end(void)
+{
+	if (!sat_was.on || txing) return;
+	sat_was.on = 0;
+	vfo = sat_was.vfo; zone = sat_was.zone; idx = sat_was.idx; vfo_dmr = sat_was.dmr; vfo_ssb = sat_was.ssb; vfo_am = sat_was.am;
+	rpt_mode = sat_was.rpt; vfo_wide = sat_was.wide; vfo_hz = sat_was.hz; vfo_offset = sat_was.offs; vfo_tone = sat_was.tone; vfo_rtone = sat_was.rtone;
+	tune(); view(); changed = 1;
+}
+int radio_sat_on(void) { return sat_was.on; }
 void radio_split(uint32_t rx, uint32_t tx, uint16_t tone)	// VFO on rx, transmitting on tx (satellites)
 {
 	vfo = 1; vfo_hz = rx; vfo_offset = (int32_t)tx - (int32_t)rx; vfo_tone = tone; vfo_rtone = 0;	// (a satellite sends no tone down)
