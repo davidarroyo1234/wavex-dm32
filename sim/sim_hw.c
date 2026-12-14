@@ -280,6 +280,7 @@ int dmr_tx_failed(void) {
 	if (getenv("SIM_DMRFAIL")) return 1;
 #endif
 	return 0; } void dmr_tx_cleanup(void) {}
+int dmr_tx_woke_take(void) { return 0; }
 dmr_msg_t dmr_msgs[DMR_NMSG]; int dmr_nmsg; uint32_t dmr_msg_seq;
 int dmr_send_text(uint32_t a, int b, uint32_t c, int d, uint32_t e, const char *t) { return 1; }
 dmr_sig_t dmr_sig;
