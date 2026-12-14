@@ -263,6 +263,7 @@ void nxdn_start_rate(int r) {}
 void c7_dtmf(uint16_t l, uint16_t h) {} void c7_mic_pcm(int on) {}
 void voice_out(const int16_t *p) {}
 int voice_room(void) { return 1; }
+void voice_idle_check(void) {}
 void voice_agc(int on) { (void)on; }
 void voice_gain_db(int db) { (void)db; }	// EA7JRS (#76)
 void irq_set(int n, void (*f)(void)) {} void irq_enable(int n, int on) {}

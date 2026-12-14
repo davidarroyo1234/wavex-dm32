@@ -6,4 +6,5 @@ void boot_logo(void);			// the WaveX picture (when the PC page put no picture of
 void boot_jingle(int sound, int waves);	// four rising notes; the waves go out with them over the WaveX picture
 void chime(void);
 void beep_tone(uint32_t hz, uint32_t ms);
+void beep_quick(uint32_t hz, uint32_t ms);	// one short tone, not waited for (while transmitting)
 void beep_done(void);			// a new message

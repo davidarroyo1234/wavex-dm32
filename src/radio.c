@@ -426,6 +426,8 @@ void radio_set_busylock(int on) { busylock = on; }
 const char *radio_tx_why(void) { return why; }
 static volatile uint8_t rpt_fail;	// a repeater didn't answer the wake-up: ui.c plays the error sound once
 int radio_rpt_fail_take(void) { int f = rpt_fail; rpt_fail = 0; return f; }
+static volatile uint8_t rpt_ok;		// the repeater answered the wake-up: ui.c plays the short OK beep once
+int radio_rpt_ok_take(void) { int f = rpt_ok; rpt_ok = 0; return f; }
 uint32_t radio_tx_seconds(void) { return tx_ms / 1000; }
 static void remember(void)	// what the radio is on, for the next power-on
 {
@@ -1866,7 +1868,7 @@ void radio_tick(uint32_t ms)
 			sms_tx = 0;
 			return;
 		}
-		if (txing && dmr_tx_woke_take()) { why = "Repeater answered"; changed = 1; }
+		if (txing && dmr_tx_woke_take()) { why = "Repeater answered"; rpt_ok = 1; changed = 1; }
 		if (txing) { tx_ms += ms; if (tot_s && tx_ms >= tot_s * 1000) { radio_ptt(0); why = "Transmit timeout"; changed = 1; } return; }
 		// 1.5 (GitHub #75): an answer owed to a stock radio (private call request, radio check, call alert, a confirmed
 		// text): only with Settings > DMR replies on, on a channel that transmits, not as the cable's hotspot or scanning

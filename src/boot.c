@@ -83,6 +83,9 @@ void boot_jingle(int sound, int waves)
 // single tones for Morse practice (0 Hz: a rest), then beep_done() lets them play out
 void beep_tone(uint32_t hz, uint32_t ms) { voice_init(); note(hz, ms, 70); }
 void beep_done(void) { finish(); }
+// a short tone that doesn't wait to play out (beep_done blocks ~0.4 s): for use while transmitting, where the main
+// loop must keep feeding the mic encoder. The speaker goes off again with voice_idle_check
+void beep_quick(uint32_t hz, uint32_t ms) { static const int16_t z[160]; voice_init(); note(hz, ms, 70); voice_out(z); voice_out(z); }
 
 void chime(void)			// a new message: two quick rising notes, twice
 {
