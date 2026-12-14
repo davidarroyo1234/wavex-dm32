@@ -172,6 +172,11 @@ void radio_roam_set(int mode, int below_dbm, uint32_t after_ms);	// EA7JRS (#66)
 int radio_roam_now(void);		// look for a better repeater now; 0 if not on a DMR repeater channel
 int radio_roam_mode(void);
 int radio_roam_kept(void);		// on a repeater reached by roaming, with the talk group you brought
+void radio_dst_set(uint32_t id, int group);	// DMR: talk to this talk group (group 1) or ID (0) on the channel in use
+void radio_dst_clear(void);		// back to the channel's own talk group
+int radio_dst_active(void);		// a destination from Contacts is in use on this channel
+int radio_dst_group(void);		// the call type PTT uses now: 1 group, 0 private
+uint32_t radio_chan_own_tg(void);	// the channel's own talk group
 int radio_trunk(int on);			// P25 trunking on the current frequency (the control channel)
 int radio_trunking(void);
 int radio_trunk_cc_lost(void);		// P25: no control channel for 3 s (trying the others)

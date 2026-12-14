@@ -39,6 +39,7 @@
 #include "codec.h"
 #include "dmr.h"
 #include "iddb.h"
+#include "contacts.h"
 #include "gps.h"
 #include "fsk4.h"
 #include "crypt.h"
@@ -957,7 +958,7 @@ static void home_info(void)
 }
 
 // Well-known talkgroups (Brandmeister and common local numbers)
-static const struct { uint32_t id; const char *name; } tgs[] = {
+static const ct_default_t tgs[] = {	// (put in as your contacts once: contacts_seed; then yours to change or delete)
 	{ 91, "Worldwide" }, { 93, "N. America" }, { 3100, "USA" }, { 92, "Europe" }, { 95, "Asia-Pacific" },
 	{ 8, "Regional" }, { 9, "Local" }, { 2, "Cluster" }, { 310, "TAC 310" }, { 311, "TAC 311" },
 	{ 3181, "New England" }, { 9990, "Parrot" }, { 9998, "Echo" }, { 31000, "USA bridge" },
@@ -975,7 +976,12 @@ static int iddb_has(uint32_t id) { char c[8], n[16]; return iddb_count() && iddb
 static char *put_caller(char *p, uint32_t id, int with_where)
 {
 	char call[8], name[16];
-	if (iddb_find(id, call, name)) { p = put_s(p, call); if (name[0]) { p = put_s(p, " "); p = put_s(p, name); } }
+	contact_t ctc;
+	if (contacts_find(id, &ctc) >= 0 && ctc.name[0]) {	// one of your contacts: your name for them, and the callsign
+		p = put_s(p, ctc.name);
+		if (iddb_find(id, call, name)) { p = put_s(p, " "); p = put_s(p, call); }
+	}
+	else if (iddb_find(id, call, name)) { p = put_s(p, call); if (name[0]) { p = put_s(p, " "); p = put_s(p, name); } }
 	else { p = put_u(p, id, 1, ' '); const char *cn = dmr_country(id); if (cn) { p = put_s(p, "  "); p = put_s(p, cn); } }
 	const dmr_pos_t *ps = with_where ? dmr_pos_of(id) : 0;
 	if (ps && gps.fix) {
@@ -1013,6 +1019,8 @@ static const char *tg_name(uint32_t id)		// 1.3: your own name for it first (cha
 {
 	const char *own = chans_tg_name(TGN_DMR, id);
 	if (own) return own;
+	static contact_t ctn;
+	if (contacts_find(id, &ctn) >= 0 && ctn.name[0]) return ctn.name;	// one of your contacts
 	for (int i = 0; i < NTGS; i++) if (tgs[i].id == id) return tgs[i].name;
 	return 0;
 }
@@ -1122,9 +1130,11 @@ static void home_side_b(void)
 			SB_FIT(&f_small, 14, B_Y + 6, tt, C_ORANGE);
 		} else
 		{ int cs = rv.rx ? crypt_rx_state() : 0;
-		  SB_FIT(&f_small, 14, B_Y + 6, cs == 2 ? "ENCRYPTED  (no key)" : cs == 1 ? "IN CALL  (decrypting)" : rv.rx ? "IN CALL" : crypt_tx_on() ? "TALKGROUP  (TX encrypted)" : radio_roam_kept() ? "TALKGROUP  (roaming)" : "TALKGROUP",
+		  SB_FIT(&f_small, 14, B_Y + 6, cs == 2 ? "ENCRYPTED  (no key)" : cs == 1 ? "IN CALL  (decrypting)" : rv.rx ? "IN CALL" : crypt_tx_on() ? "TALKGROUP  (TX encrypted)" : radio_roam_kept() ? "TALKGROUP  (roaming)" :
+			   radio_dst_active() ? (radio_dst_group() ? "TALKGROUP  (Contacts)" : "PRIVATE CALL  (Contacts)") :
+			   radio_dst_group() ? "TALKGROUP" : "PRIVATE CALL",
 			   cs == 2 ? C_RED : rv.rx ? C_GREEN : C_DIM); }
-		p = put_s(t, rv.group || !rv.rx ? "TG " : "Private "); p = put_u(p, rv.tg, 1, ' ');
+		p = put_s(t, (rv.rx ? rv.group : radio_dst_group()) ? "TG " : "Private "); p = put_u(p, rv.tg, 1, ' ');
 		const char *nm = tg_name(rv.tg);
 		if (nm) { p = put_s(p, "  "); put_s(p, nm); }
 		SB_FIT(&f_med, 14, B_Y + 24, t, C_CYAN);
@@ -2859,8 +2869,10 @@ static uint32_t id_get(int k)
 	default: { uint32_t m = (uint32_t)(saved.x[0] << 8 | saved.x[1]); return m ? m : 1; }
 	}
 }
-static void contact_row(int i, char *a, char *b)
+static void ct_row(int i, char *a, char *b); static int ct_rows(void); static void cted_draw(void); static void ct_pos_draw(void); static int ct_ed, ct_set;	// ctui.inc
+static void contact_row(int i, char *a, char *b)	// Contacts > Settings: your IDs and DMR privacy (ct_set); else the contacts
 {
+	if (!ct_set) { ct_row(i, a, b); return; }
 	if (i == 5) { put_s(a, id_title[i]); put_s(b, dmr_emergency ? "ON" : "Off"); return; }
 	if (i == 6) { put_s(a, id_title[i]); put_s(b, priv_names[crypt_type()]); return; }
 	if (i == 7) {
@@ -2874,10 +2886,7 @@ static void contact_row(int i, char *a, char *b)
 	if (i < C_IDS) {
 		put_s(a, id_title[i]);
 		if (i == 0 && !radio_dmr_id()) put_s(b, "not set"); else put_u(b, id_get(i), 1, ' ');
-		return;
 	}
-	put_u(a, tgs[i - C_IDS].id, 1, ' ');
-	put_s(b, tgs[i - C_IDS].name);
 }
 static void contacts_draw(void)
 {
@@ -2891,7 +2900,9 @@ static void contacts_draw(void)
 		gfx_text_c(&f_small, SAFE_W / 2, 184, "Back: delete    OK: save", C_DIM, C_BG);
 		return;
 	}
-	list_draw("Contacts", "OK: call it on the VFO (DMR)");
+	if (ct_ed) { cted_draw(); return; }
+	if (ct_set) list_draw("Settings", "OK: change   Back: contacts");
+	else { list_draw("Contacts", "OK: talk   #: edit / save   *: delete"); ct_pos_draw(); }
 }
 
 // 1.2.1: the standard DCS code in a 23-bit word the chip read off the air (0x69 / 0x6A), which can sit at any
@@ -3151,6 +3162,7 @@ static void dmrchk_key(int k)
 }
 
 #include "wx11.inc"
+#include "ctui.inc"	// your DMR contacts
 #include "gw.inc"		// APRS+: Reflectors, the gateways of hotspots and repeaters (Copyright (C) 2026 Manuel - EA7JRS)
 #include "ssdv.h"
 #include "ssdv.inc"		// APRS+: SSDV pictures in FSK (Copyright (C) 2026 Manuel - EA7JRS)
@@ -3337,7 +3349,7 @@ static void open_app(int id)
 	if (id == A_APRS) { aprs_open(); led_unread &= (uint8_t)~1; }
 	if (id == A_PAGER) { pager_open(); led_unread &= (uint8_t)~4; }
 	if (id == A_SSTV) sstv_open();
-	if (id == A_CONTACTS) { id_edit = 0; list_set(NTGS + C_IDS, 0, contact_row); }
+	if (id == A_CONTACTS) { id_edit = 0; ct_ed = 0; ct_set = 0; list_set(ct_rows(), 1, contact_row); }	// on "+ New contact", under Settings
 	if (id == A_SAT) { sat_view = -1; sat_tuned = 0; lst_row = 0; sats_open(0); }
 	if (id == A_RECENT) { list_set(recent_n, 0, recent_row); lst_small = 1; }
 	if (id == A_FIND) find_open();
@@ -3418,6 +3430,8 @@ static void app_key(int k)
 	if (k == K_BACK && app_id == A_FM && fm_from_key) { fm_from_key = 0; screen = S_HOME; home_draw(); return; }
 	if (k == K_BACK && app_id == A_CHANNELS && ch_edit) { int n = (int)strlen(ch_name); if (n) ch_name[n - 1] = 0; else ch_edit = 0; ch_tap = -1; channels_draw(); return; }
 	if (k == K_BACK && app_id == A_CONTACTS && id_edit) { id_val /= 10; contacts_draw(); return; }
+	if (k == K_BACK && app_id == A_CONTACTS && ct_ed) { cted_key(k); return; }	// the contact editor: delete / save (ctui.inc)
+	if (k == K_BACK && app_id == A_CONTACTS && ct_set) { ct_set = 0; list_set(ct_rows(), 0, contact_row); contacts_draw(); return; }	// Settings: back to the contacts
 	if (k == K_BACK && app_id == A_SAT && sat_view >= 0) { int was = sat_view; sat_view = -1; sat_tuned = 0; sats_open(0); for (int i = 0; i < NSATS; i++) if (sat_ord[i] == was) sats_open(i); sats_draw(); return; }
 	if (k == K_BACK && app_id == A_PAGER && page_view >= 0) { page_view = -1; pager_draw(); return; }
 	if (app_id == A_SSTV && sstv_key(k)) return;	// typing its frequency
@@ -3791,6 +3805,8 @@ static void app_key(int k)
 	case A_APRS: aprs_key(k); break;
 	case A_GPS: gps_key(k); break;
 	case A_CONTACTS:
+		if (ct_ed) { cted_key(k); return; }
+		if (!ct_set && !id_edit) { if (!ct_key(k) && list_key(k)) ct_pos_draw(); break; }	// the contacts (ctui.inc); list_key redraws its rows (1.6)
 		if (id_edit) {
 			uint32_t mx = id_max[id_edit - 1];
 			if (k >= K_0 && k <= K_9 && id_val * 10 + (uint32_t)(k - K_0) <= mx) id_val = id_val * 10 + (uint32_t)(k - K_0);
@@ -3807,34 +3823,21 @@ static void app_key(int k)
 					else saved.x[67] = (uint8_t)(id_val > 255 ? 255 : id_val);
 					ui_crypt_apply();
 				}
-				settings_dirty(); id_edit = 0; list_set(NTGS + C_IDS, w, contact_row);
+				settings_dirty(); id_edit = 0; list_set(C_IDS, w, contact_row);
 			}
 			contacts_draw();
 			return;
 		}
-		if (k == K_OK && lst_i == 5) { dmr_emergency = !dmr_emergency; toast(dmr_emergency ? "DMR calls go out as emergency" : "Emergency off"); list_set(NTGS + C_IDS, 5, contact_row); contacts_draw(); return; }
-		if (k == K_OK && lst_i == 6) { saved.x[64] = (uint8_t)((saved.x[64] + 1) % PRIV_N); ui_crypt_apply(); settings_dirty(); list_set(NTGS + C_IDS, 6, contact_row); contacts_draw(); return; }
+		if (k == K_OK && lst_i == 5) { dmr_emergency = !dmr_emergency; toast(dmr_emergency ? "DMR calls go out as emergency" : "Emergency off"); list_set(C_IDS, 5, contact_row); contacts_draw(); return; }
+		if (k == K_OK && lst_i == 6) { saved.x[64] = (uint8_t)((saved.x[64] + 1) % PRIV_N); ui_crypt_apply(); settings_dirty(); list_set(C_IDS, 6, contact_row); contacts_draw(); return; }
 		if (k == K_OK && lst_i == 8) {
 			if (!crypt_type()) { toast("Choose a privacy type first"); return; }
 			saved.x[100] = !saved.x[100]; ui_crypt_apply(); settings_dirty();
 			toast(crypt_tx_on() ? "Your DMR calls go out encrypted" : "Your DMR calls go out clear");
-			list_set(NTGS + C_IDS, 8, contact_row); contacts_draw(); return;
+			list_set(C_IDS, 8, contact_row); contacts_draw(); return;
 		}
 		if (k == K_OK && lst_i == 7 && !crypt_type()) { toast("Choose a privacy type first"); return; }
 		if (k == K_OK && lst_i < C_IDS) { id_edit = lst_i + 1; id_val = 0; contacts_draw(); return; }	// typed fresh
-		if (k == K_OK) {
-			uint32_t id = tgs[lst_i - C_IDS].id;
-			if (radio_chan_dmr()) { radio_chan_tg(id); screen = S_HOME; home_draw(); toast("Talk group on this channel\n(until you change channel)"); return; }	// (bug 29: the channel stays)
-			settings[SET_TG].v = TG_CUSTOM; memcpy(&saved.x[130], &id, 4);	// a talk group not in the short list: kept as Custom
-			for (int t = 0; t < 12; t++) if (tg_ids[t] == id) settings[SET_TG].v = (uint8_t)t;
-			settings[SET_MODE].v = 1;
-			saved.v[SET_TG] = settings[SET_TG].v; saved.v[SET_MODE] = 1; settings_dirty();
-			int was = 0;
-			if (!radio_is_vfo()) { was = vfo_clean(); radio_toggle_vfo(); }
-			radio_set_dmr(1, settings[SET_CC].v, settings[SET_TS].v + 1, id);
-			screen = S_HOME; home_draw(); vfo_clean_note(was);
-			return;
-		}
 		list_key(k);
 		break;
 	case A_SAT: sats_key(k); break;
@@ -4106,6 +4109,7 @@ void ui_init(void)
 	rv.ts = 1; rv.cc = 1; rv.tg = 91; strcpy(rv.tg_name, "WORLDWIDE");
 	settings_restore();
 	ui_crypt_apply();
+	contacts_seed(tgs, NTGS);	// the first start only: the talk groups above become contacts (contacts.h)
 	sats_init();
 	fm_khz = saved.fm_khz >= 65000 && saved.fm_khz <= 108000 ? saved.fm_khz : 100000;
 	{ uint32_t sys[4]; int n = 0;			// P25 trunking: the systems to scan

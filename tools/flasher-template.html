@@ -168,6 +168,12 @@
       <p class="small">Tones: blank, a CTCSS like 100.0, or a DCS like D023N / D023I. Clear the RX frequency to delete a channel. Write sends everything; then turn the radio off and on.</p>
       <div class="row"><button id="pcSave" class="alt">Save to file</button><button id="pcLoad" class="alt">Load file</button><button id="pcPin" class="alt">Clear the power-on PIN</button><input type="file" id="pcFile" accept=".json" style="display:none"></div>
 
+      <h2 style="margin-top:18px">My DMR contacts</h2>
+      <p class="small">The contacts of the radio's Contacts app (up to 255): a name, a DMR ID or talk group (1 to 16777215) and the call type. On a DMR channel, a repeater too, OK on one talks to it without leaving the channel; the private ones are also in the Call app. A CSV with an ID column and a name column works (Baofeng's CPS contact export too).</p>
+      <div style="overflow:auto;max-height:360px"><table id="ctT"><thead><tr><th>#</th><th>Name</th><th>DMR ID / TG</th><th>Call</th><th></th></tr></thead><tbody></tbody></table></div>
+      <p class="small" id="ctInfo">Read them from the radio, or add some.</p>
+      <div class="row"><button id="ctRead" class="alt">Read contacts</button><button id="ctAdd" class="alt">Add a contact</button><button id="ctWrite" class="alt">Write contacts</button><button id="ctCsv" class="alt">Import CSV</button><button id="ctExport" class="alt">Export CSV</button><input type="file" id="ctFile" accept=".csv,text/csv" style="display:none"></div>
+
       <h2 style="margin-top:18px">Boot screen</h2>
       <p class="small">A picture shown for 1.5 s at power-on, 240 x 320. Any image: it is fitted and cropped.</p>
       <div class="row"><input type="file" id="bootFile" accept="image/*"><canvas id="bootC" width="240" height="320" style="border-radius:10px;background:#111;width:120px;height:160px"></canvas></div>
@@ -1160,6 +1166,83 @@ $("idWrite").onclick = () => guard(async () => {
   await send(0, h);
   pcSt(n.toLocaleString() + " IDs written. The radio shows callsigns and names now.", "ok");
 });
+// your DMR contacts (contacts.h): one 4 KB sector, "WXCT", count (u16), record size (u16, 16), 8 spare; then 16-byte
+// records sorted by name: ID (u24), flags (bit 0 private), name (12, zero padded). 'f' reads part 0-3, 'e' writes them
+const CT_MAX = 255, CT_ID_MAX = 16777215;
+const ctAscii = s => String(s).normalize("NFD").replace(/[^\x20-\x7E]/g, "").slice(0, 12);
+function ctRow(c) {
+  const tr = $("ctT").tBodies[0].insertRow();
+  tr.innerHTML = `<td></td><td><input maxlength="12" style="width:120px"></td><td><input type="number" min="1" max="${CT_ID_MAX}" style="width:100px"></td><td><select><option value="0">Group (TG)</option><option value="1">Private (person)</option></select></td><td><button class="alt" title="Delete">✕</button></td>`;
+  const [nm, id] = tr.querySelectorAll("input"), sel = tr.querySelector("select");
+  nm.value = c.name || ""; id.value = c.id || ""; sel.value = c.priv ? "1" : "0";
+  id.onchange = () => { if (+id.value >= 1000000) sel.value = "1"; };		// a 7-digit number is a person (as the radio does)
+  tr.querySelector("button").onclick = () => { tr.remove(); ctNumber(); };
+  ctNumber();
+}
+function ctNumber() { const rows = [...$("ctT").tBodies[0].rows]; rows.forEach((r, i) => r.cells[0].textContent = i + 1); $("ctInfo").textContent = rows.length + " contact" + (rows.length === 1 ? "" : "s") + (rows.length > CT_MAX ? ": the radio keeps " + CT_MAX + " at most" : ""); }
+function ctList() {
+  return [...$("ctT").tBodies[0].rows].map((r, i) => {
+    const [nm, id] = r.querySelectorAll("input"), v = id.value.trim();
+    if (!/^\d+$/.test(v) || +v < 1 || +v > CT_ID_MAX) throw new Error(`contact ${i + 1}: the DMR ID must be 1 to ${CT_ID_MAX}`);
+    return { name: ctAscii(nm.value.trim()), id: +v, priv: r.querySelector("select").value === "1" };
+  });
+}
+function ctSorted(list) {	// as the radio sorts them (contacts.c before): by name, letters as capitals, then by ID
+  const key = s => [...s].map(ch => ch >= "a" && ch <= "z" ? ch.toUpperCase() : ch).join("");
+  return list.slice().sort((a, b) => { const x = key(a.name), y = key(b.name); return x < y ? -1 : x > y ? 1 : a.id - b.id; });
+}
+function ctEncode(list) {
+  if (list.length > CT_MAX) throw new Error(`the radio keeps ${CT_MAX} contacts at most (there are ${list.length})`);
+  const b = new Uint8Array(4096).fill(0xFF);
+  b.set([0x57, 0x58, 0x43, 0x54, list.length & 255, list.length >> 8, 16, 0, 1, 0, 0, 0, 0, 0, 0, 0]);	// byte 8: the built-in talk groups handled (not put back)
+  ctSorted(list).forEach((c, i) => { const o = 16 + 16 * i; b.fill(0, o, o + 16); b[o] = c.id & 255; b[o + 1] = (c.id >> 8) & 255; b[o + 2] = (c.id >> 16) & 255; b[o + 3] = c.priv ? 1 : 0;
+    for (let k = 0; k < c.name.length; k++) b[o + 4 + k] = c.name.charCodeAt(k); });
+  return b;
+}
+function ctDecode(b) {
+  if (b[0] !== 0x57 || b[1] !== 0x58 || b[2] !== 0x43 || b[3] !== 0x54 || u16(b, 6) !== 16) return [];
+  const n = Math.min(u16(b, 4), CT_MAX), out = [];
+  for (let i = 0; i < n; i++) { const o = 16 + 16 * i; let nm = ""; for (let k = 0; k < 12 && b[o + 4 + k] && b[o + 4 + k] !== 0xFF; k++) nm += String.fromCharCode(b[o + 4 + k]);
+    out.push({ id: b[o] | b[o + 1] << 8 | b[o + 2] << 16, priv: !!(b[o + 3] & 1), name: nm }); }
+  return out;
+}
+function ctShow(list) { $("ctT").tBodies[0].innerHTML = ""; ctSorted(list).forEach(ctRow); ctNumber(); }
+async function ctKnown() { const r = await pcCmd("N", [], 2000); if (!(r[13] & 8)) throw new Error("this WaveX has no contacts: install a newer one first"); }
+$("ctRead").onclick = () => guard(async () => {
+  if (!pc) throw new Error("connect first");
+  await ctKnown();
+  const b = new Uint8Array(4096);
+  for (let part = 0; part < 4; part++) b.set(await pcCmd("f", [part], 2000, 0, 1024), part * 1024);
+  const list = ctDecode(b); ctShow(list); pcSt(list.length + " contacts read from the radio.", "ok");
+});
+$("ctAdd").onclick = () => { ctRow({}); const rows = $("ctT").tBodies[0].rows; rows[rows.length - 1].querySelector("input").focus(); };
+$("ctWrite").onclick = () => guard(async () => {
+  if (!pc) throw new Error("connect first");
+  const b = ctEncode(ctList());
+  await ctKnown();
+  for (let part = 0; part < 4; part++) { const r = await pcCmd("e", [part, ...b.slice(part * 1024, part * 1024 + 1024)], 4000); if (!r[0]) throw new Error("the flash write failed: try again"); }
+  ctShow(ctDecode(b)); pcSt(u16(b, 4) + " contacts written. They are in the Contacts app now.", "ok");
+});
+$("ctCsv").onclick = () => $("ctFile").click();
+$("ctFile").onchange = async () => {
+  const f = $("ctFile").files[0]; if (!f) return; $("ctFile").value = "";
+  const lines = (await f.text()).replace(/^\ufeff/, "").split(/\r?\n/), h = csvSplit(lines[0] || "").map(x => x.trim().toUpperCase());
+  const find = re => h.findIndex(x => re.test(x));
+  const jI = find(/^((CALL|DMR|RADIO|CONTACTS?|USER|TG|TALK ?GROUP)[ _]?(ID|NUMBER)|ID|TG|TALK ?GROUP|DMR ID \/ TG)$/), jN = find(/^((CALL|CONTACTS?|ALIAS)[ _]?)?(ALIAS|NAME)$|^CONTACTS?$/), jC = find(/^CALL[ _]?SIGN$/), jT = find(/^(CALL[ _]?TYPE|TYPE|CALL)$/);
+  if (jI < 0) { pcSt("No ID column in " + f.name + " (its columns: " + h.slice(0, 8).join(", ") + ")", "bad"); return; }
+  const have = new Set([...$("ctT").tBodies[0].rows].map(r => +r.querySelectorAll("input")[1].value)); let added = 0, bad = 0;
+  for (let i = 1; i < lines.length; i++) {
+    if (!lines[i].trim()) continue; const c = csvSplit(lines[i]), id = parseInt(c[jI], 10);
+    if (!(id >= 1 && id <= CT_ID_MAX)) { bad++; continue; }
+    if (have.has(id)) continue; have.add(id);
+    const t = jT >= 0 ? String(c[jT] || "").toUpperCase() : "", priv = /PRIV|PERSON|INDIV|UNIT/.test(t) || (!/GROUP|ALL/.test(t) && id >= 1000000);
+    ctRow({ id, priv, name: ctAscii(String((jN >= 0 ? c[jN] : "") || (jC >= 0 ? c[jC] : "") || "").trim()) }); added++;
+  }
+  ctNumber(); pcSt(added + " contacts added from " + f.name + (bad ? ", " + bad + " rows without a valid ID (1 to " + CT_ID_MAX + ") left out" : "") + ". Write contacts to send them.", added ? "ok" : "bad");
+};
+$("ctExport").onclick = () => { try { const q = s => /[",]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  const csv = "Name,DMR ID / TG,Call type\r\n" + ctSorted(ctList()).map(c => [q(c.name), c.id, c.priv ? "Private" : "Group"].join(",")).join("\r\n") + "\r\n";
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "wavex-dm32-contacts.csv"; a.click(); } catch (e) { pcSt(e.message, "bad"); } };
 $("idClear").onclick = () => guard(async () => { if (!pc) throw new Error("connect first"); const r = await pcCmd("K", [], 4000); pcSt(r[0] ? "ID database removed." : "Couldn't erase it.", r[0] ? "ok" : "bad"); });
 // iGate: KISS frames from the radio, decoded to TNC2 text; optionally posted to APRS-IS (HTTP port 8080)
 function ax25Text(f) {

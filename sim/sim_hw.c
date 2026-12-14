@@ -59,6 +59,7 @@ int flash_read(uint32_t addr, void *buf, uint32_t len)
 #endif
 	{ int sim_ch_hit(uint32_t, uint32_t); extern unsigned char *sim_ch_mem(void); if (sim_ch_hit(addr, len)) { memcpy(buf, sim_ch_mem() + (addr - 0xF80000u), len); return 1; } }
 	{ int sim_ssdv_read(uint32_t, void *, uint32_t); if (sim_ssdv_read(addr, buf, len)) return 1; }	// APRS+ (EA7JRS)
+	{ int sim_ct_read(uint32_t, void *, uint32_t); if (sim_ct_read(addr, buf, len)) return 1; }	// your DMR contacts (contacts.c)
 #ifndef WASM
 	{	// EA7JRS: pictures and tests: a repeater list (SIM_RPT, a file as the website or tools/repeaters.html writes it)
 		static unsigned char *rp; static long rn = -1;
@@ -151,7 +152,11 @@ int sim_ch_hit(uint32_t a, uint32_t n)
 	}
 	return a >= 0xF80000u && a + n <= 0xFB0000u;
 }
-int flash_save(uint32_t a, const void *b, uint32_t n) { if (sim_ch_hit(a, n)) memcpy(sim_ch + (a - 0xF80000u), b, n); return 1; }
+// your DMR contacts (contacts.c): one sector, empty at the start of each run
+static unsigned char sim_ct[4096]; static int sim_ct_init;
+static int sim_ct_hit(uint32_t a, uint32_t n) { if (!sim_ct_init) { memset(sim_ct, 0xFF, sizeof sim_ct); sim_ct_init = 1; } return a >= 0xFBC000u && a + n <= 0xFBD000u; }
+int sim_ct_read(uint32_t a, void *b, uint32_t n) { if (!sim_ct_hit(a, n)) return 0; memcpy(b, sim_ct + (a - 0xFBC000u), n); return 1; }
+int flash_save(uint32_t a, const void *b, uint32_t n) { if (sim_ch_hit(a, n)) memcpy(sim_ch + (a - 0xF80000u), b, n); if (sim_ct_hit(a, n)) memcpy(sim_ct + (a - 0xFBC000u), b, n); return 1; }
 int sim_route; void rf_decode(int on) { sim_route = on; }	// 1.5: tests ("route")
 int sim_mic_adc = 90;	// 1.5: the mic level on ADC channel 1 (tests: "vox:<level>:<ms>"; about 90 when quiet)
 int adc_poll(int ch) { return ch == 1 ? sim_mic_adc : -1; }

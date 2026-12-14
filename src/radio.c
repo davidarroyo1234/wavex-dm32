@@ -463,6 +463,12 @@ int radio_dmr_in_use(void) { return vfo ? vfo_dmr == 1 : zone_chan(zone, idx)->d
 static uint32_t ch_tg(void) { if (vfo) return vfo_tg; return roam_keep ? roam_k_tg : ch_over_tg ? ch_over_tg : zone_chan(zone, idx)->tg; }
 static int ch_ts(void) { if (vfo) return vfo_ts; return roam_keep ? roam_k_ts : zone_chan(zone, idx)->ts; }
 static int ch_group(void) { if (vfo) return vfo_grp; return roam_keep ? roam_k_grp : ch_over_tg ? ch_over_grp : zone_chan(zone, idx)->group; }
+// Contacts (ctui.inc): a contact picked for the channel in use goes through radio_chan_call above; these read it back
+int radio_dst_active(void) { return !vfo && !roam_keep && ch_over_tg; }	// on a channel, a destination from Contacts
+int radio_dst_group(void) { return ch_group(); }	// the call type PTT uses now (1 group, 0 private)
+uint32_t radio_chan_own_tg(void) { if (vfo) return vfo_tg; return roam_keep ? roam_k_tg : zone_chan(zone, idx)->tg; }	// the channel's own
+void radio_dst_set(uint32_t id, int group) { if (!vfo) roam_keep = 0; radio_chan_call(id, group); changed = 1; }
+void radio_dst_clear(void) { ch_over_tg = 0; view(); changed = 1; }
 
 // ---- Dual watch with side B's whole state (GitHub bugs 25 and 31, OE1PNN; Copyright (C) 2026 Manuel - EA7JRS,
 // GPL-3.0-or-later). Before, dual watch looked at B as FM without its tone: a DMR B was never heard, and with DMR (or
@@ -538,7 +544,7 @@ static void view(void)		// the home card
 	if (vfo) {
 		strcpy(rv.name, "VFO");
 		rv.hz = rx_now(); rv.ch = 0; rv.mode = vfo_ssb ? 9 : vfo_dmr == 2 ? 3 : vfo_dmr == 3 ? 2 : vfo_dmr >= 4 ? vfo_dmr : vfo_dmr ? 1 : 0;	// 7 M17, 8 D-STAR, 9 SSB
-		rv.ts = (uint8_t)vfo_ts; rv.cc = (uint8_t)vfo_cc; rv.tg = vfo_tg;
+		rv.ts = (uint8_t)vfo_ts; rv.cc = (uint8_t)vfo_cc; rv.tg = ch_tg();
 	} else {
 		const chan_t *c = zone_chan(zone, idx);
 		strcpy(rv.name, c->name[0] ? c->name : "CHANNEL");
@@ -964,7 +970,7 @@ void radio_step(int dir)
 	} else {
 		int n = zone_len(zone);
 		if (n < 1) return;
-		roam_keep = 0;				// EA7JRS: a channel picked by hand
+		roam_keep = 0; ch_over_tg = 0;		// EA7JRS: a channel picked by hand (and the talk group or person from Contacts with it)
 		// 1.3: past the end of a zone in channel mode: on into the next ticked zone (its first channel going up, its
 		// last going down). Alone in the ring, or not in it (a zone opened by hand), the zone goes round as before
 		if ((dir > 0 ? idx + 1 >= n : idx == 0) && ch_ring(zone)) {

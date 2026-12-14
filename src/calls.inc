@@ -75,7 +75,7 @@ static void cl_number(void)
 		if (gfx_text_w(&f_freq, t) <= SAFE_W - 8) gfx_text_c(&f_freq, SAFE_W / 2, 32, t, C_TEXT, C_BG);
 		else gfx_text_c(&f_big, SAFE_W / 2, 40, t, C_TEXT, C_BG);
 		char w[80]; const char *cn = dmr_country(cl_num);
-		if (iddb_has(cl_num)) put_caller(w, cl_num, 0); else put_s(w, cn ? cn : "DMR ID");
+		if (iddb_has(cl_num) || contacts_find(cl_num, 0) >= 0) put_caller(w, cl_num, 0); else put_s(w, cn ? cn : "DMR ID");
 		gfx_text_c(&f_tiny, SAFE_W / 2, 77, w, C_DIM, C_BG);
 	} else {
 		gfx_text_c(&f_med, SAFE_W / 2, 44, "Enter a DMR ID", C_SEP, C_BG);
@@ -99,6 +99,45 @@ static void cl_dial_draw(void)
 	bar_keys(15);
 }
 
+// ---- Contacts (1.5 local): your private contacts (Contacts app, contacts.h), by name; OK calls one ----
+static int cl_ctop;			// the first one shown
+static int cl_ct_n(void) { contact_t c; int n = 0; for (int i = 0; i < contacts_count(); i++) if (contacts_get(i, &c) && c.priv) n++; return n; }
+static int cl_ct_get(int j, contact_t *c) { for (int i = 0; i < contacts_count(); i++) if (contacts_get(i, c) && c->priv && !j--) return 1; return 0; }
+static void cl_contacts_draw(void)
+{
+	char t[80];
+	contact_t c;
+	int n = cl_ct_n();
+	app_title("Contacts");
+	gfx_fill(0, 50, SAFE_W, SAFE_H - 50, C_BG);
+	if (!n) { gfx_text_c(&f_small, SAFE_W / 2, 130, "No private contacts", C_DIM, C_BG); gfx_text_c(&f_tiny, SAFE_W / 2, 152, "Add them in the Contacts app", C_DIM, C_BG); }
+	else {
+		if (cl_hl < 0) cl_hl = 0;
+		if (cl_hl >= n) cl_hl = n - 1;
+		if (cl_hl < cl_ctop) cl_ctop = cl_hl;
+		if (cl_hl >= cl_ctop + 4) cl_ctop = cl_hl - 3;
+		int rows = n - cl_ctop < 4 ? n - cl_ctop : 4;
+		gfx_round(CARD_X, 52, CARD_W, rows * 44, 14, C_CARD, C_BG);
+		for (int r = 0; r < rows; r++) {
+			int i = cl_ctop + r, y = 52 + r * 44, sel = i == cl_hl;
+			color_t bg = sel ? C_SELBG : C_CARD;
+			if (!cl_ct_get(i, &c)) break;
+			if (sel) gfx_round(CARD_X + 2, y + 2, CARD_W - 4, 40, 12, C_SELBG, C_CARD);
+			if (c.name[0]) put_s(t, c.name); else put_u(t, c.id, 1, ' ');
+			gfx_text(&f_med, 14, y + 4, t, SEL_TX(C_TEXT, sel), bg);
+			put_u(t, c.id, 1, ' ');
+			gfx_text(&f_tiny, 14, y + 27, t, SEL_TX(C_DIM, sel), bg);
+			if (r + 1 < rows && !sel && i + 1 != cl_hl) gfx_fill(14, y + 43, CARD_W - 20, 1, C_SEP);
+		}
+		if (n > 4) { char *p = put_u(t, (uint32_t)(cl_hl + 1), 1, ' '); *p++ = '/'; put_u(p, (uint32_t)n, 1, ' '); gfx_text_c(&f_tiny, SAFE_W / 2, 52 + 4 * 44 + 4, t, C_DIM, C_BG); }
+	}
+	bar_clear();
+	if (n) bar_round(B_OK, C_GREEN, icons[IC_PHONE]);
+	bar_pill(B_P1, "Keypad", 0);
+	bar_pill(B_BACK, "Exit", 0);
+	bar_keys(n ? 1 | 2 | 8 : 2 | 8);
+}
+
 // ---- Recents ----
 static void cl_recents_draw(void)
 {
@@ -114,7 +153,7 @@ static void cl_recents_draw(void)
 			int sel = r == cl_hl;
 			color_t bg = sel ? C_SELBG : C_CARD;
 			if (sel) gfx_round(CARD_X + 2, y + 2, CARD_W - 4, 40, 12, C_SELBG, C_CARD);
-			put_u(t, cl_rec[i].id, 1, ' ');
+			put_who(t, cl_rec[i].id);	// a contact's name, the callsign or the ID
 			gfx_text(&f_med, 14, y + 4, t, SEL_TX(cl_rec[i].kind == 2 ? C_RED : C_TEXT, sel), bg);
 			p = put_s(t, cl_rec[i].kind == 0 ? "Outgoing" : cl_rec[i].kind == 1 ? "Incoming" : "Missed");
 			if (cl_rec[i].secs) { p = put_s(p, "  "); put_mmss(p, cl_rec[i].secs); }
@@ -124,7 +163,7 @@ static void cl_recents_draw(void)
 	}
 	bar_clear();
 	if (cl_nrec) bar_round(B_OK, C_GREEN, icons[IC_PHONE]);
-	bar_pill(B_P1, "Keypad", 0);
+	bar_pill(B_P1, "Contacts", 0);
 	bar_pill(B_BACK, "Exit", 0);
 	bar_keys(cl_nrec ? 1 | 2 | 8 : 2 | 8);
 }
@@ -172,7 +211,9 @@ static void cl_call_draw(void)
 	{ char w[80], *q = w; if (cl_state == CL_IN) q = put_s(q, "Incoming  "); put_caller(q, cl_peer, 1); if (gfx_text_w(&f_small, w) <= SAFE_W - 12) gfx_text_c(&f_small, SAFE_W / 2, 24, w, C_DIM, C_BG); else text_fit(&f_small, 6, 24, w, C_DIM, C_BG, SAFE_W - 6); }
 	circle(SAFE_W / 2, 80, 64, C_GRAY, C_BG);
 	gfx_icon(SAFE_W / 2 - 15, 65, icons[IC_CONTACTS], ICON_SIZE, C_WHITE, C_GRAY);
-	{ char c8[8], n16[16]; if (iddb_find(cl_peer, c8, n16)) { memcpy(t, c8, 8); } else put_u(t, cl_peer, 1, ' '); }	// the callsign big, when known
+	{ char c8[8], n16[16]; contact_t cc;	// your name for them big, else the callsign, when known
+	  if (contacts_find(cl_peer, &cc) >= 0 && cc.name[0]) put_s(t, cc.name);
+	  else if (iddb_find(cl_peer, c8, n16)) { memcpy(t, c8, 8); } else put_u(t, cl_peer, 1, ' '); }
 	gfx_text_c(&f_big, SAFE_W / 2, 116, t, C_TEXT, C_BG);
 	cl_status();
 	cl_bar();
@@ -181,6 +222,7 @@ static void call_open(void);
 static void call_draw(void)
 {
 	if (in_call() || cl_state == CL_END) cl_call_draw();
+	else if (cl_tab == 2) cl_contacts_draw();
 	else if (cl_tab) cl_recents_draw();
 	else cl_dial_draw();
 }
@@ -294,7 +336,20 @@ static void call_key(int k)
 		if (!cl_nrec) { toast("No calls yet"); return; }
 		cl_num = cl_rec[cl_nrec - 1].id; cl_dial(cl_num); return;
 	}
-	if (k == K_P2 || k == K_P1) { cl_tab = !cl_tab; cl_hl = cl_tab && cl_nrec ? 0 : -1; call_draw(); return; }
+	// P1: Keypad -> Recents -> Contacts -> Keypad; P2 back to the keypad
+	if (k == K_P2 || k == K_P1) { cl_tab = k == K_P2 ? 0 : (cl_tab + 1) % 3; cl_ctop = 0; cl_hl = (cl_tab == 1 && cl_nrec) || cl_tab == 2 ? 0 : -1; call_draw(); return; }
+	if (cl_tab == 2) {					// Contacts
+		int n = cl_ct_n();
+		contact_t c;
+		if (k == K_BACK) { cl_leave(); return; }
+		if (!n) return;
+		if (k == K_DOWN) cl_hl = (cl_hl + 1) % n;
+		else if (k == K_UP) cl_hl = (cl_hl + n - 1) % n;
+		else if (k == K_OK && cl_ct_get(cl_hl, &c)) { cl_num = c.id; cl_tab = 0; cl_dial(cl_num); return; }
+		else return;
+		cl_contacts_draw();
+		return;
+	}
 	if (cl_tab) {						// Recents
 		int n = cl_nrec < 4 ? cl_nrec : 4;
 		if (k == K_BACK) { cl_leave(); return; }
@@ -306,7 +361,8 @@ static void call_key(int k)
 		return;
 	}
 	if (k >= K_0 && k <= K_9) {
-		if (cl_num < 10000000) cl_num = cl_num * 10 + (uint32_t)(k - K_0);
+		if (cl_num * 10 + (uint32_t)(k - K_0) > CT_ID_MAX) { toast("DMR IDs go up to 16777215"); return; }	// (24 bits)
+		cl_num = cl_num * 10 + (uint32_t)(k - K_0);
 		int i = k == K_0 ? 10 : k - K_1;
 		int old = cl_hl; cl_hl = i; cl_hl_ms = 0; if (old >= 0) kp_button(old); kp_button(i);
 		cl_number(); bar_pill(B_BACK, "Delete", 0); bar_pill(B_P1, "Group", 0); bar_pill(B_P2, "Private", 0);
