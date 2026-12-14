@@ -424,6 +424,8 @@ static uint8_t dmr_replies = 1;			// 1.5 (#75): Settings > DMR & digital > DMR r
 void radio_dmr_replies(int on) { dmr_replies = (uint8_t)(on != 0); }
 void radio_set_busylock(int on) { busylock = on; }
 const char *radio_tx_why(void) { return why; }
+static volatile uint8_t rpt_fail;	// a repeater didn't answer the wake-up: ui.c plays the error sound once
+int radio_rpt_fail_take(void) { int f = rpt_fail; rpt_fail = 0; return f; }
 uint32_t radio_tx_seconds(void) { return tx_ms / 1000; }
 static void remember(void)	// what the radio is on, for the next power-on
 {
@@ -1858,6 +1860,7 @@ void radio_tick(uint32_t ms)
 		if (txing && !dmr_transmitting()) {	// it ended by itself: the repeater didn't wake
 			dmr_tx_cleanup();
 			txing = 0; rv.tx = 0; changed = 1;
+			if (dmr_tx_failed()) rpt_fail = 1;
 			if (dmr_tx_failed() && roam_on && !vfo) { roam_bad_add(zone_chan(zone, idx)->rx); radio_roam_now(); }	// EA7JRS: left out for 5 min
 			why = dmr_tx_failed() ? "Repeater didn't answer" : sms_tx == 2 ? "Position sent" : sms_tx == 4 ? "" : sms_tx == 3 ? "Call update sent" : sms_tx ? "Message sent" : "Transmission ended";
 			sms_tx = 0;

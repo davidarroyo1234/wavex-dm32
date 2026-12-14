@@ -4276,6 +4276,7 @@ void ui_tick(uint32_t ms)
 	  if (screen == S_APP && app_id == A_NET && !toast_ms && (net_hits() != net_seen || net_up() != net_was)) net_draw(0); }
 	call_tick(ms);
 	if (rf_atten_on() && !(screen == S_APP && app_id == A_HUNT)) { rf_atten(0); radio_retune(); }	// 1.5: Hunt's attenuator, Hunt's alone
+	if (radio_rpt_fail_take()) { beep_tone(660, 180); beep_tone(0, 60); beep_tone(440, 180); beep_tone(0, 60); beep_tone(330, 320); beep_done(); }	// the repeater didn't answer: three falling tones
 	{	// End beep: a short tone when a signal heard for a second or more ends; and a warning 10 s before the TX limit
 		static uint32_t rx_ms; static int warned;
 		if (rv.rx && !rv.tx) rx_ms += ms;
