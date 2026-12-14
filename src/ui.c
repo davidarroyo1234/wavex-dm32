@@ -60,7 +60,7 @@ radio_view_t rv;
 enum { S_HOME, S_APPS, S_SETTINGS, S_ABOUT, S_APP, S_PIN, S_PC };	// S_PC (1.3.1): the PC at work over the cable
 enum { A_P25, A_SCOPE, A_SCAN, A_CONTACTS, A_ZONES, A_CHANNELS, A_RECENT, A_APRS, A_SAT, A_WEATHER, A_REPEAT,
        A_FM, A_PAGER, A_DUAL, A_CLOCK, A_TOOLS, A_TEXT, A_GPS, A_KEYTEST, A_RADIOCHK, A_SIGNALS, A_HUNT, A_GAME, A_RSSI, A_TONE, A_MORSE, A_CALL, A_REF, A_LIGHT, A_CB, A_CLONE, A_SMETER, A_WAYPT, A_DTMF, A_WIRESX, A_NET,
-       A_CHEDIT, A_FIND, A_VOR, A_FCOUNT, A_TRACKAPP, A_WXALERT, A_NUMENT, A_SSTV, A_DMRCHK, A_GW, A_SSDV, A_MSGS, A_INBOX, A_DV, A_NONE };	// A_GW: Reflectors (gw.inc, EA7JRS); A_SSDV: SSDV images (ssdv.inc, EA7JRS)
+       A_CHEDIT, A_FIND, A_VOR, A_FCOUNT, A_TRACKAPP, A_WXALERT, A_NUMENT, A_SSTV, A_DMRCHK, A_GW, A_SSDV, A_MSGS, A_INBOX, A_DV, A_CHATS, A_NONE };	// A_GW: Reflectors (gw.inc, EA7JRS); A_SSDV: SSDV images (ssdv.inc, EA7JRS)
 static int set_grp = -1, set_grp_i;
 static int set_par = -1, set_par_i, set_par_top;	// 1.2.1: a page opened from a row of a group (CTCSS, DCS): where to go back to
 static int screen, app_i, set_i, set_top, app_id = A_NONE, tool_i, page_last = -1;
@@ -2732,6 +2732,7 @@ static uint32_t miles10(int32_t la, int32_t lo)	// APRS+: on the great circle (g
 // ---- APRS: stations heard, a station's card, messages, the map, Setup (APRS+: aprs_ui.inc) ----
 #include "aprs_ui.inc"
 #include "nav.inc"
+static void chats_open_dmr(const char *from, const char *text); static int chats_unread(void);
 #include "inbox.inc"		// EA7JRS: MESSAGES and its Inbox
 
 // ---- pager: POCSAG and FLEX pages on a pager frequency ----
@@ -2902,7 +2903,7 @@ static void contacts_draw(void)
 	}
 	if (ct_ed) { cted_draw(); return; }
 	if (ct_set) list_draw("Settings", "OK: change   Back: contacts");
-	else { list_draw("Contacts", "OK: talk   #: edit / save   *: delete"); ct_pos_draw(); }
+	else { list_draw("Contacts", "OK talk   P2 text   # edit   * delete"); ct_pos_draw(); }
 }
 
 // 1.2.1: the standard DCS code in a 23-bit word the chip read off the air (0x69 / 0x6A), which can sit at any
@@ -3162,7 +3163,9 @@ static void dmrchk_key(int k)
 }
 
 #include "wx11.inc"
+static uint8_t chat_from_ct; static void chats_with(uint32_t peer, int group);	// (chats.inc)
 #include "ctui.inc"	// your DMR contacts
+#include "chats.inc"	// DMR chats, by person or talk group
 #include "gw.inc"		// APRS+: Reflectors, the gateways of hotspots and repeaters (Copyright (C) 2026 Manuel - EA7JRS)
 #include "ssdv.h"
 #include "ssdv.inc"		// APRS+: SSDV pictures in FSK (Copyright (C) 2026 Manuel - EA7JRS)
@@ -3289,6 +3292,7 @@ static void app_draw(void)
 	case A_SSDV: ssdv_open(); return;
 	case A_MSGS: msgs_draw(); return;	// EA7JRS
 	case A_INBOX: inbox_draw(1); return;
+	case A_CHATS: chats_draw(); return;
 	case A_DV: dvapps_draw(); return;	// EA7JRS
 	case A_NET: net_draw(1); return;
 	case A_LIGHT: light_draw(); return;
@@ -3338,6 +3342,7 @@ static void open_app(int id)
 	if (id == A_SCOPE) scope_open();
 	if (id == A_HUNT) { if (hunt_mode) fox_peak = -200; else hunt_start(); }
 	if (id == A_TEXT) { radio_text_listen(1); led_unread &= (uint8_t)~2; unread_txt = 0; }
+	if (id == A_CHATS) { if (!chat_keep) { chv = CV_LIST; lst_row = 0; chat_from_ct = 0; } chat_keep = 0; led_unread &= (uint8_t)~2; unread_txt = 0; }
 	if (id == A_RECENT || id == A_CALL) { led_unread &= (uint8_t)~8; missed_calls = 0; }	// 1.6: the missed calls seen
 	if (id == A_MSGS || id == A_INBOX) { led_unread &= (uint8_t)~2; unread_txt = 0; }	// 1.6: MESSAGES (PR #133) shows the DMR texts too: the top bar's message icon goes
 	if (id == A_GAME) games_open();
@@ -3427,6 +3432,7 @@ static void app_key(int k)
 	if (k == K_BACK && app_id == A_FM && fm_n) { fm_n = 0; fm_draw_part(0); return; }
 	if (k == K_BACK && app_id == A_P25 && p25_editing) { p25_editing = 0; p25_draw(0); return; }
 	if (k == K_BACK && app_id == A_INBOX && inbox_back()) return;	// EA7JRS
+	if (k == K_BACK && app_id == A_CHATS && chats_back()) return;
 	if (k == K_BACK && app_id == A_FM && fm_from_key) { fm_from_key = 0; screen = S_HOME; home_draw(); return; }
 	if (k == K_BACK && app_id == A_CHANNELS && ch_edit) { int n = (int)strlen(ch_name); if (n) ch_name[n - 1] = 0; else ch_edit = 0; ch_tap = -1; channels_draw(); return; }
 	if (k == K_BACK && app_id == A_CONTACTS && id_edit) { id_val /= 10; contacts_draw(); return; }
@@ -3443,7 +3449,7 @@ static void app_key(int k)
 		if (app_id == A_MORSE) { if (!morse_back()) open_app(A_TOOLS); return; }
 		if (app_id == A_DTMF) { if (!dtmf_back()) open_app(A_TOOLS); return; }
 		if (app_id == A_WIRESX) { if (!wiresx_back()) dvapps_back(A_WIRESX); return; }
-		if (app_id == A_INBOX || (msg_from && (app_id == A_APRS || app_id == A_PAGER || app_id == A_TEXT))) { msgs_back(app_id); return; }	// EA7JRS: back to MESSAGES
+		if (app_id == A_INBOX || app_id == A_CHATS || (msg_from && (app_id == A_APRS || app_id == A_PAGER || app_id == A_TEXT))) { msgs_back(app_id); return; }	// EA7JRS: back to MESSAGES
 		if (app_id == A_GW) { if (!gw_back()) dvapps_back(A_GW); return; }
 		if (app_id == A_SSDV) { open_app(A_TOOLS); return; }
 		if (app_id == A_NET) { open_app(A_TOOLS); return; }
@@ -3456,9 +3462,10 @@ static void app_key(int k)
 		break;
 	case A_DMRCHK: dmrchk_key(k); break;
 	case A_INBOX: inbox_key(k); break;	// EA7JRS
+	case A_CHATS: chats_key(k); break;
 	case A_MSGS:
 		if (k == K_UP || k == K_DOWN) { list_key(k); msgs_draw(); break; }
-		if (k == K_OK || (k >= K_1 && k <= K_4)) { int i = k == K_OK ? lst_i : k - K_1; if (i < 4) msgs_open(i); }
+		if (k == K_OK || (k >= K_1 && k <= K_5)) { int i = k == K_OK ? lst_i : k - K_1; if (i < NMSGAPPS) msgs_open(i); }
 		break;
 	case A_DV:			// EA7JRS: the DV tile's list
 		if (k == K_UP || k == K_DOWN) { list_key(k); dvapps_draw(); break; }
@@ -4570,7 +4577,7 @@ void ui_tick(uint32_t ms)
 	tx_tap_ms += ms;
 	if (nument_want && screen == S_SETTINGS) { int w = nument_want; nument_want = 0; nument_open(w); }
 	{ static uint8_t once; if (!once) { once = 1; if (saved.x[136] == 1) radio_dual(1); } }	// 1.3: dual watch as it was at power-off
-	{ static uint32_t up_ms, ib_seq; up_ms += ms; inbox_clock(rv.hour, rv.minute, up_ms / 60000u);	// EA7JRS: the inbox's clock; a new message shows
+	{ static uint32_t up_ms, ib_seq; up_ms += ms; inbox_clock(rv.hour, rv.minute, up_ms / 60000u); dmr_clock_min = (uint16_t)(rv.hour * 60 + rv.minute);	// EA7JRS: the inbox's clock; a new message shows
 	  if (inbox_seq != ib_seq) { ib_seq = inbox_seq; if (screen == S_APPS) apps_draw(); else if (screen == S_APP && (app_id == A_INBOX || app_id == A_MSGS)) app_draw(); } }
 	keys11_tick(ms); star_tick(ms); gw_tick(ms); ssdv_tick(); mt_ms += ms; del_ms += ms; tr_clear_ms += ms; if (skip_ms < 999999) skip_ms += ms;
 	wx_same_tick(ms); wxalert_tick(ms); sleep11_tick(ms); pass_alarm_tick(ms);
@@ -4748,7 +4755,7 @@ void ui_tick(uint32_t ms)
 			if (dmr_msg_seq != dseq) {
 				dseq = dmr_msg_seq;
 				const dmr_msg_t *m = dmr_nmsg ? &dmr_msgs[dmr_nmsg - 1] : 0;
-				if (m && !m->mine && !(screen == S_APP && app_id == A_TEXT)) {
+				if (m && !m->mine && !(screen == S_APP && (app_id == A_TEXT || app_id == A_CHATS))) {
 					if (unread_txt < 99) unread_txt++;
 					led_unread |= 2; page_wake = 1;
 					if (screen == S_HOME) status_bar();	// (first: the banner goes over its top)
@@ -4790,6 +4797,7 @@ void ui_tick(uint32_t ms)
 		p25_track();
 		if (screen == S_APP && app_id == A_P25) p25_draw(0);
 		{ static uint32_t ts1, ts2; if (screen == S_APP && app_id == A_TEXT && (wxt.seq != ts1 || dmr_msg_seq != ts2)) { ts1 = wxt.seq; ts2 = dmr_msg_seq; text_draw(0); } }
+		{ static uint32_t cs; if (screen == S_APP && app_id == A_CHATS && dmr_msg_seq != cs) { cs = dmr_msg_seq; if (chv == CV_CHAT) chat_draw(0); else if (chv == CV_LIST) chats_draw(); } }	// Chats: a text in, or yours sent
 		{ static uint32_t sig_seen; if (screen == S_APP && app_id == A_SIGNALS && an_heard.seq != sig_seen) { sig_seen = an_heard.seq; signals_draw(0); } }
 		if (screen == S_HOME && rv.mode == 6 && !entry[0] && !chn_entry[0] && !toast_ms) {
 			static uint32_t ysig;

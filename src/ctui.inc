@@ -198,6 +198,10 @@ static int ct_key(int k)
 		if (kind == CK_BACK && radio_dst_active()) { c.id = rv.tg; c.priv = !radio_dst_group(); cted_open(-1, &c); return 1; }
 		return 1;
 	}
+	if (k == K_P2 && (kind == CK_MINE || kind == CK_LAST)) {	// a text to them: their chat (chats.inc)
+		if (kind == CK_LAST) { c.id = ct_last; c.priv = 1; } else if (!contacts_get(kk, &c)) return 1;
+		chat_from_ct = 1; chats_with(c.id, !c.priv); return 1;
+	}
 	if (k == K_STAR && kind == CK_MINE) {
 		if (ct_del != kk) { ct_del = kk; toast("* again: delete it"); return 1; }
 		ct_del = -1;

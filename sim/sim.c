@@ -264,7 +264,22 @@ int main(int argc, char **argv)
 			if (!strcmp(t, "phyoff")) { extern int sim_phy_off_asks; printf("%d|", sim_phy_off_asks); sim_phy_off_asks = 0; continue; }	// 1.5: phy_busy() asked with it off
 			if (!strcmp(t, "aprshz")) { printf("%u|", (unsigned)radio_aprs_hz()); continue; }	// 1.5.1: tests: the APRS frequency in use
 			if (!strncmp(t, "myid:", 5)) { saved.dmr_id = (uint32_t)atol(t + 5); continue; }	// 1.6: tests: this radio's DMR ID
-			if (!strncmp(t, "dmrtext:", 8)) { extern dmr_msg_t dmr_msgs[]; extern int dmr_nmsg; extern uint32_t dmr_msg_seq; if (dmr_nmsg < DMR_NMSG) { dmr_msg_t *m = &dmr_msgs[dmr_nmsg++]; memset(m, 0, sizeof *m); m->src = (uint32_t)atol(t + 8); m->dst = saved.dmr_id; strcpy(m->text, "HELLO FROM DMR"); dmr_msg_seq++; } continue; }	// 1.6: tests: a DMR text from that ID (bug 41)
+			if (!strncmp(t, "dmrtext:", 8)) { extern dmr_msg_t dmr_msgs[]; extern int dmr_nmsg; extern uint32_t dmr_msg_seq; if (dmr_nmsg < DMR_NMSG) { dmr_msg_t *m = &dmr_msgs[dmr_nmsg++]; memset(m, 0, sizeof *m); m->src = (uint32_t)atol(t + 8); m->dst = saved.dmr_id; m->unread = 1; m->at = dmr_clock_min; strcpy(m->text, "HELLO FROM DMR"); dmr_msg_seq++; } continue; }
+			if (!strncmp(t, "dmrmsg:", 7)) {	// tests: a DMR text heard, dmrmsg:<from>,<to>,<g>,<text> (g 1: to a talk group; _ for a space)
+				unsigned s = 0, d = 0, g = 0; char x[64] = { 0 };
+				if (sscanf(t + 7, "%u,%u,%u,%63s", &s, &d, &g, x) == 4) {
+					for (char *q = x; *q; q++) if (*q == '_') *q = ' ';
+					if (dmr_nmsg == DMR_NMSG) { memmove(&dmr_msgs[0], &dmr_msgs[1], sizeof dmr_msgs[0] * (DMR_NMSG - 1)); dmr_nmsg--; }
+					dmr_msg_t *m = &dmr_msgs[dmr_nmsg++]; memset(m, 0, sizeof *m);
+					m->src = s; m->dst = d; m->group = (uint8_t)(g != 0); m->unread = 1; m->at = dmr_clock_min; strcpy(m->text, x); dmr_msg_seq++;
+					char f[12]; snprintf(f, sizeof f, "%u", s); void inbox_add(int, const char *, const char *); inbox_add(3, f, x);
+				}
+				continue;
+			}
+			if (!strcmp(t, "msgs")) {	// tests: the DMR texts kept, oldest first: from>to (p: private) state (u: unread, s: sent, f: not sent) text
+				for (int i = 0; i < dmr_nmsg; i++) { const dmr_msg_t *m = &dmr_msgs[i]; printf("%u>%u%s%s%s:%s;", m->src, m->dst, m->group ? "" : "p", m->unread ? "u" : "", m->mine ? (m->st == DMR_ST_SENT ? "s" : m->st == DMR_ST_FAILED ? "f" : "o") : "", m->text); }
+				printf("|"); continue;
+			}	// 1.6: tests: a DMR text from that ID (bug 41)
 			if (!strcmp(t, "dmrcap")) { static const uint8_t h[10] = { 0x43, 0x40, 0x30, 0xA3, 0xC6, 0x2F, 0x4D, 0x61, 0x05, 0x50 }; memcpy(dmr_cap.hdr, h, 10); for (int i = 0; i < 48; i++) dmr_cap.pkt[i] = (uint8_t)(0x45 + i * 7); dmr_cap.n = 60; dmr_cap.shown = 0; for (int j = 0; j < 3; j++) for (int i = 0; i < 10; i++) dmr_cap.csbk[j][i] = (uint8_t)(0xA4 + j * 16 + i); dmr_cap.ncsbk = 3; dmr_cap.seq++; continue; }	// 1.6: tests: Tools > DMR check's raw page, filled (GitHub #75)
 			if (!strcmp(t, "callend")) { dmr_call.active = 0; continue; }	// 1.6: tests: the DMR call heard ends
 			if (!strcmp(t, "notes")) { int a, b; ui_notes(&a, &b); printf("txt=%d call=%d|", a, b); continue; }	// 1.6: tests: the top bar's TXT and CALL counts
