@@ -358,6 +358,7 @@ int main(int argc, char **argv)
 			if (!strncmp(t, "rx:", 3)) { rv.rx = 1; rv.level = (uint8_t)atoi(t + 3); ui_redraw(); continue; }
 			int k = key_of(t);
 			if (!strcmp(t, "watchkeys")) { fl_keys = 1; continue; }
+			if (!strcmp(t, "flkreset")) { fl_px = 0; fl_ticks = 0; continue; }	// tests: what blinked while setting up is not counted
 			if (k) {
 				if (fl_keys) fl_begin();
 				ui_key(k);

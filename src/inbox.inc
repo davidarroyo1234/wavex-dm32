@@ -6,6 +6,7 @@
 // The MESSAGES tile first lists Inbox, APRS messages, Pager and Text; Back from them comes back to it.
 
 static int inb_view = -1;		// the message shown whole, or -1 the list
+static uint32_t inbox_drawn_seq;	// inbox_seq when MESSAGES or the Inbox was drawn (the tick draws them again only for a new one)
 static uint8_t msg_from;		// an app opened from MESSAGES: Back goes back there
 #define NMSGAPPS 5
 static const struct { const char *name, *what; uint8_t app; } msg_apps[NMSGAPPS] = {
@@ -20,6 +21,7 @@ static void msg_row(int i, char *a, char *b)
 }
 static void msgs_draw(void)
 {
+	inbox_drawn_seq = inbox_seq;
 	if (lst_row != msg_row || lst_n != NMSGAPPS) list_set(NMSGAPPS, 0, msg_row);
 	list_draw("Messages", msg_apps[lst_i < NMSGAPPS ? lst_i : 0].what);
 }
@@ -68,6 +70,7 @@ static void inb_list(void)
 static void inbox_draw(int full)
 {
 	char t[80], *p;
+	inbox_drawn_seq = inbox_seq;
 	if (inb_view >= 0 && inb_view < ninbox) {
 		const inbox_t *m = &inbox[inb_view];
 		inbox_read(inb_view);
@@ -94,7 +97,7 @@ static void inbox_draw(int full)
 	inb_list();
 	int u = inbox_unread();
 	p = put_s(t, "Inbox"); if (u) { p = put_s(p, "  "); p = put_u(p, (uint32_t)u, 1, ' '); put_s(p, " new"); }
-	if (full) gfx_fill(0, 0, SAFE_W, SAFE_H, C_BG);
+	if (full && !redraw_soft) gfx_fill(0, 0, SAFE_W, SAFE_H, C_BG);
 	list_draw(t, "OK: the whole message");	// 1.6: each row shows its kind and time
 	(void)full;
 }
@@ -113,7 +116,7 @@ static void inbox_key(int k)
 		return;
 	}
 	if (!ninbox) return;
-	if (k == K_UP || k == K_DOWN) { list_key(k); inbox_draw(1); return; }
+	if (k == K_UP || k == K_DOWN) { list_key(k); return; }	// (list_key draws the rows it changes: no blink)
 	if (k == K_OK) { inb_view = lst_i; inbox_draw(1); }
 }
 static void msgs_open(int i)

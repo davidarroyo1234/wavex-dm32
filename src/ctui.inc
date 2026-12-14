@@ -60,11 +60,9 @@ static void ct_pos_draw(void)
 {
 	char t[16], *p;
 	int k, kind = ct_kind(lst_i, &k);
-	gfx_fill(SAFE_W - 56, 24, 56, 16, C_BG);
-	if (kind != CK_MINE) return;
-	p = put_u(t, (uint32_t)(k + 1), 1, ' ');
-	*p++ = '/'; put_u(p, CT_MAX, 1, ' ');
-	gfx_text_r(&f_tiny, SAFE_W - 6, 24, t, C_DIM, C_BG);
+	t[0] = 0;
+	if (kind == CK_MINE) { p = put_u(t, (uint32_t)(k + 1), 1, ' '); *p++ = '/'; put_u(p, CT_MAX, 1, ' '); }
+	gfx_text_box(&f_tiny, SAFE_W - 56, 24, 56, 16, 50 - gfx_text_w(&f_tiny, t), 0, t, C_DIM, C_BG);	// (painted once: no blink)
 }
 static void ct_list(int sel) { int n = ct_rows(); list_set(n, sel < n ? sel : n - 1, contact_row); }
 

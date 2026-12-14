@@ -33,4 +33,28 @@ check "Hunt with its list of finds" "gps open:221 t:16000 quiet st:0,446006250,-
 check "Signal graph" "gps open:223 t:4000"
 check "S-meter" "gps open:231 t:4000"
 check "Freq counter" "gps open:239 t:4000"
+# FM radio: the station's lines each second, tuning and typing, the presets and back, and a toast going away (it used
+# to clear the whole card each second, and the whole screen after "Saved as a preset")
+check "FM radio playing" "open:211 t:300 ok t:300 watchkeys t:4000"
+check "FM radio, seek, 0.1 MHz and typing" "open:211 t:300 ok t:300 watchkeys up t:2000 p2 t:1500 1 0 t:500 * t:300"
+check "FM radio, a preset saved (the toast going)" "open:211 t:300 ok t:300 # t:3000"
+check "FM radio, the presets and back" "open:211 t:300 ok t:300 # t:300 p2 # t:3000 watchkeys * t:300 down up t:300 back t:300 * t:300 * t:300 * t:300 * t:300 back t:300"
+# 1.6 + Chats: what David saw blink on the radio. The PIN typed (x190 Power-on PIN on, x200..204 the PIN 1234), the
+# Digital and MESSAGES lists, Dual watch's keys, the clock being set (drawn every second), the Games menu, the Call
+# app's contacts, typing in Text and in a chat (the texts above it), the Pager's keys, the Inbox, and a toast going
+check "PIN typed and a digit taken back, a wrong PIN" "t:300 watchkeys 1 t:200 2 t:200 back t:200 3 t:200 4 t:200 5 t:3000" "v0=0,v1=4,x254=3,x190=1,x200=165,x201=49,x202=50,x203=51,x204=52"
+check "Digital list" "open:249 t:300 watchkeys down t:200 down t:200 up t:200 up"
+check "MESSAGES list" "open:247 t:300 watchkeys down t:200 down t:200 up"
+check "Dual watch: on, its channel, its zone" "open:213 t:300 watchkeys ok t:500 down t:500 up t:500 p2 t:500 ok t:500"
+check "Clock, setting the time" "open:214 t:300 down t:300 watchkeys t:3000 1 t:1500 2 t:1500"
+check "Games menu" "open:222 t:300 watchkeys down t:200 down t:200 up"
+check "Call app, its contacts" "open:203 ok 5 6 6 6 7 7 7 7 3 3 down 2 4 3 1 1 1 1 ok back t:2000 open:203 ok 2 6 6 2 down 2 4 3 1 1 1 2 ok back t:2000 open:203 ok 7 7 7 7 2 2 6 6 down 2 4 3 1 1 1 3 ok back t:2000 open:203 ok 2 2 3 3 down 2 4 3 1 1 1 4 ok back t:2000 open:203 ok 6 6 6 2 down 2 4 3 1 1 1 5 ok back t:2000 back t:300 open:226 t:300 p1 t:200 p1 t:3000 flkreset watchkeys down t:200 down t:200 down t:200 down t:200 down t:200 up"
+check "Text, typing" "open:216 t:300 watchkeys 2 t:1200 3 t:300 * t:300 p2"
+check "A new chat, typing (No texts yet)" "open:250 ok 2 4 3 1 1 1 1 ok t:300 watchkeys 2 t:1200 3 t:1200 * t:300 back"
+check "A chat, typing under its texts" "myid:2141122 dmrmsg:2431111,2141122,0,HI_DAVID open:250 down ok t:300 watchkeys 2 t:1200 3 t:1200 * t:300 back"
+check "Inbox, scrolling" "myid:2141122 dmrmsg:2431111,2141122,0,HI dmrmsg:2140001,214,1,QRV open:248 t:300 watchkeys down t:200 up"
+check "Pager: its channel and the capcode filter" "open:212 t:300 watchkeys p2 t:300 p1 t:300 1 t:300 2 t:300 * t:300 #"
+check "Apps screen, turning the page (0, Up, Down from the dock)" "t:300 ok t:300 watchkeys 0 t:300 0 t:300 0 t:300 up t:300 up t:300 down t:300 down t:300 down t:300 down"
+check "Apps screen, the page with MESSAGES' red badge" "myid:2141122 dmrmsg:2431111,2141122,0,HI t:300 ok t:300 watchkeys 0 t:300 0 t:300 0 t:300 0"
+check "FM radio, a preset tuned" "open:211 t:300 ok t:300 # t:300 p2 # t:3000 * t:300 watchkeys ok t:2000"
 echo "$n checks, $fails failed"; [ $fails = 0 ]

@@ -11,6 +11,7 @@ enum { CV_LIST, CV_CHAT, CV_NEW };
 #define NCHATS 16
 static uint8_t chv, chat_grp, chat_keep;		// the view; the chat open is a talk group; open_app keeps the view (chat_from_ct: opened from Contacts, ui.c)
 static uint32_t chat_peer;				// the person or talk group of the chat open
+static uint32_t chat_drawn_seq;			// dmr_msg_seq when the chat or the list was drawn
 static int chat_scroll;					// texts skipped from the newest (Up shows older ones)
 static char nw_buf[10];					// "+ New message": the number typed
 static struct { uint32_t peer; uint8_t group, unread; int16_t last; } cht[NCHATS];
@@ -85,17 +86,16 @@ static void chat_via(void)		// under the title: the channel (or VFO), frequency 
 		p = put_s(t, "Via "); p = put_s(p, radio_is_vfo() ? "VFO" : rv.name); p = put_s(p, "  ");
 		p = put_freq(p, rv.hz, 3); p = put_s(p, "  TS"); put_u(p, rv.ts ? rv.ts : 1, 1, ' ');
 	}
-	gfx_fill(0, 46, SAFE_W, 16, C_BG);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 46, t, ok ? C_DIM : C_ORANGE, C_BG);
+	gfx_text_box(&f_tiny, 0, 46, SAFE_W, 16, (SAFE_W - gfx_text_w(&f_tiny, t)) / 2, 0, t, ok ? C_DIM : C_ORANGE, C_BG);
 }
 static void chat_draw(int full)
 {
 	char t[80], *p;
 	if (full) {
-		gfx_fill(0, 0, SAFE_W, SAFE_H, C_BG);
-		char nm[40]; put_peer(nm, chat_peer, chat_grp); app_title(nm);
+		char nm[40]; put_peer(nm, chat_peer, chat_grp); app_title(nm);	// (it clears the screen first)
 	}
 	chat_seen();
+	chat_drawn_seq = dmr_msg_seq;	// (the tick draws it again only when a text comes in or yours is sent)
 	chat_via();
 	gfx_fill(0, 62, SAFE_W, 192, C_BG);
 	int idx[DMR_NMSG], n = 0;
@@ -130,15 +130,9 @@ static void chat_draw(int full)
 		for (int l = 0; l < lines; l++) gfx_text(&f_tiny, x + 8, y + 4 + l * 16, ln[l], m->mine ? C_WHITE : C_TEXT, m->mine ? (m->st == DMR_ST_FAILED ? C_RED : C_BLUE) : C_GROUP);
 		y -= 6;
 	}
-	gfx_round(CARD_X, 256, CARD_W, 32, 12, C_CARD, C_BG);
-	if (tx_clen) {
-		const char *s = tx_comp;
-		while (*s && gfx_text_w(&f_small, s) > 190) s++;
-		gfx_text(&f_small, 14, 262, s, C_TEXT, C_CARD);
-		gfx_fill(14 + gfx_text_w(&f_small, s) + 1, 263, 2, 17, C_BLUE);
-	} else gfx_text(&f_small, 14, 262, "Type a text", C_DIM, C_CARD);
-	gfx_fill(0, 292, SAFE_W, 16, C_BG);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 294, chat_scroll ? "Down: newer   OK: send   *: delete" : n > 1 ? "OK: send   *: delete   Up: older" : "OK: send   *: delete", C_DIM, C_BG);
+	compose_draw("Type a text");
+	const char *h = chat_scroll ? "Down: newer   OK: send   *: delete" : n > 1 ? "OK: send   *: delete   Up: older" : "OK: send   *: delete";
+	gfx_text_box(&f_tiny, 0, 290, SAFE_W, SAFE_H - 290, (SAFE_W - gfx_text_w(&f_tiny, h)) / 2, 4, h, C_DIM, C_BG);
 }
 static void chat_open(uint32_t peer, int group)
 {
@@ -152,13 +146,14 @@ static void chat_key(int k)
 		int d = k - K_0; const char *set = taps[d]; int n = (int)strlen(set);
 		if (d == tx_tapkey && tx_tap_ms < 1000 && tx_clen) { tx_tapi = (tx_tapi + 1) % n; tx_comp[tx_clen - 1] = set[tx_tapi]; }
 		else if (tx_clen < 50) { tx_tapi = 0; tx_comp[tx_clen++] = set[0]; tx_comp[tx_clen] = 0; }
-		tx_tapkey = d; tx_tap_ms = 0; chat_scroll = 0;
-		chat_draw(0); return;
+		tx_tapkey = d; tx_tap_ms = 0;
+		if (chat_scroll) { chat_scroll = 0; chat_draw(0); } else compose_draw("");	// (only the line typed: the texts above don't blink)
+		return;
 	}
 	tx_tapkey = -1;
 	if (k == K_UP) { chat_scroll++; chat_draw(0); return; }
 	if (k == K_DOWN) { if (chat_scroll) chat_scroll--; chat_draw(0); return; }
-	if ((k == K_STAR || k == K_HASH) && tx_clen) { tx_comp[--tx_clen] = 0; chat_draw(0); return; }
+	if ((k == K_STAR || k == K_HASH) && tx_clen) { tx_comp[--tx_clen] = 0; compose_draw("Type a text"); return; }
 	if (k == K_OK && tx_clen) {
 		if (radio_text_send_to(tx_comp, chat_peer, chat_grp)) { tx_clen = 0; tx_comp[0] = 0; chat_scroll = 0; chat_draw(0); }
 		else toast(radio_tx_why()[0] ? radio_tx_why() : "Can't send now");
@@ -184,7 +179,7 @@ static void nw_row(int i, char *a, char *b)
 	if (c.priv) put_s(b, "Private"); else { p = put_s(b, "TG "); put_u(p, c.id, 1, ' '); }
 }
 static void nw_draw(void) { list_draw("New message", nw_buf[0] ? "OK: open the chat   Back: delete" : "OK: open the chat   0-9: a number"); }
-static void nw_open(void) { chv = CV_NEW; nw_buf[0] = 0; list_set(nw_rows(), 2 < nw_rows() ? 2 : 1, nw_row); gfx_fill(0, 0, SAFE_W, SAFE_H, C_BG); nw_draw(); }
+static void nw_open(void) { chv = CV_NEW; nw_buf[0] = 0; list_set(nw_rows(), 2 < nw_rows() ? 2 : 1, nw_row); nw_draw(); }
 static void nw_key(int k)
 {
 	if (k >= K_0 && k <= K_9) {
@@ -211,9 +206,9 @@ static void chats_draw(void)
 	if (chv == CV_CHAT) { chat_draw(1); return; }
 	if (chv == CV_NEW) { nw_draw(); return; }
 	chats_list(lst_row == chat_row ? lst_i : 0);
+	chat_drawn_seq = dmr_msg_seq;
 	char t[40], *p = put_s(t, "Chats");
 	int u = chats_unread(); if (u) { p = put_s(p, "  "); p = put_u(p, (uint32_t)u, 1, ' '); put_s(p, " new"); }
-	gfx_fill(0, 0, SAFE_W, SAFE_H, C_BG);
 	list_draw(t, ncht ? "OK: open   Up / Down: the chats" : "OK: a new message");
 }
 static void chats_key(int k)
@@ -228,7 +223,7 @@ static void chats_key(int k)
 static int chats_back(void)		// 1 when Back stays in Chats
 {
 	if (chv == CV_NEW && nw_buf[0]) { nw_buf[strlen(nw_buf) - 1] = 0; list_row(0); if (!nw_buf[0]) nw_draw(); return 1; }
-	if (chv == CV_CHAT && tx_clen) { tx_comp[--tx_clen] = 0; chat_draw(0); return 1; }
+	if (chv == CV_CHAT && tx_clen) { tx_comp[--tx_clen] = 0; compose_draw("Type a text"); return 1; }
 	if (chv == CV_CHAT && chat_from_ct) { chat_from_ct = 0; open_app(A_CONTACTS); return 1; }
 	if (chv != CV_LIST) { int sel = 0; chv = CV_LIST; chats_build(); for (int k = 0; k < ncht; k++) if (cht[k].peer == chat_peer && cht[k].group == chat_grp) sel = k + 1; lst_row = 0; chats_list(sel); chats_draw(); return 1; }
 	return 0;

@@ -103,34 +103,37 @@ static void cl_dial_draw(void)
 static int cl_ctop;			// the first one shown
 static int cl_ct_n(void) { contact_t c; int n = 0; for (int i = 0; i < contacts_count(); i++) if (contacts_get(i, &c) && c.priv) n++; return n; }
 static int cl_ct_get(int j, contact_t *c) { for (int i = 0; i < contacts_count(); i++) if (contacts_get(i, c) && c->priv && !j--) return 1; return 0; }
+static void cl_ct_rows(int n)		// the four rows shown and "3/7", each row painted line by line once (no blink on scrolling)
+{
+	char t[24], b[12];
+	contact_t c;
+	if (cl_hl < 0) cl_hl = 0;
+	if (cl_hl >= n) cl_hl = n - 1;
+	if (cl_hl < cl_ctop) cl_ctop = cl_hl;
+	if (cl_hl >= cl_ctop + 4) cl_ctop = cl_hl - 3;
+	int rows = n - cl_ctop < 4 ? n - cl_ctop : 4;
+	for (int r = 0; r < rows; r++) {
+		int i = cl_ctop + r, y = 52 + r * 44, sel = i == cl_hl, last = r + 1 >= rows;
+		if (!cl_ct_get(i, &c)) break;
+		if (c.name[0]) put_s(t, c.name); else put_u(t, c.id, 1, ' ');
+		put_u(b, c.id, 1, ' ');
+		gfx_item_t it[2] = { { &f_med, 14, (int16_t)(y + 4), SEL_TX(C_TEXT, sel), t }, { &f_tiny, 14, (int16_t)(y + 27), SEL_TX(C_DIM, sel), b } };
+		color_t row[208];
+		for (int line = 0; line < 44; line++) {
+			menu_line(row, line, 44, !r, last, sel);
+			gfx_text_row(row, 6, y + line, 208, it, 2);
+			if (line == 43 && !sel && !last && i + 1 != cl_hl) for (int px = 16; px < 206; px++) row[px - 6] = C_SEP;
+			gfx_row(6, y + line, row, 208);
+		}
+	}
+	if (n > 4) { char *p = put_u(t, (uint32_t)(cl_hl + 1), 1, ' '); *p++ = '/'; put_u(p, (uint32_t)n, 1, ' '); line_c(&f_tiny, 228, 18, 232, t, C_DIM); }
+}
 static void cl_contacts_draw(void)
 {
-	char t[80];
-	contact_t c;
 	int n = cl_ct_n();
 	app_title("Contacts");
-	gfx_fill(0, 50, SAFE_W, SAFE_H - 50, C_BG);
 	if (!n) { gfx_text_c(&f_small, SAFE_W / 2, 130, "No private contacts", C_DIM, C_BG); gfx_text_c(&f_tiny, SAFE_W / 2, 152, "Add them in the Contacts app", C_DIM, C_BG); }
-	else {
-		if (cl_hl < 0) cl_hl = 0;
-		if (cl_hl >= n) cl_hl = n - 1;
-		if (cl_hl < cl_ctop) cl_ctop = cl_hl;
-		if (cl_hl >= cl_ctop + 4) cl_ctop = cl_hl - 3;
-		int rows = n - cl_ctop < 4 ? n - cl_ctop : 4;
-		gfx_round(CARD_X, 52, CARD_W, rows * 44, 14, C_CARD, C_BG);
-		for (int r = 0; r < rows; r++) {
-			int i = cl_ctop + r, y = 52 + r * 44, sel = i == cl_hl;
-			color_t bg = sel ? C_SELBG : C_CARD;
-			if (!cl_ct_get(i, &c)) break;
-			if (sel) gfx_round(CARD_X + 2, y + 2, CARD_W - 4, 40, 12, C_SELBG, C_CARD);
-			if (c.name[0]) put_s(t, c.name); else put_u(t, c.id, 1, ' ');
-			gfx_text(&f_med, 14, y + 4, t, SEL_TX(C_TEXT, sel), bg);
-			put_u(t, c.id, 1, ' ');
-			gfx_text(&f_tiny, 14, y + 27, t, SEL_TX(C_DIM, sel), bg);
-			if (r + 1 < rows && !sel && i + 1 != cl_hl) gfx_fill(14, y + 43, CARD_W - 20, 1, C_SEP);
-		}
-		if (n > 4) { char *p = put_u(t, (uint32_t)(cl_hl + 1), 1, ' '); *p++ = '/'; put_u(p, (uint32_t)n, 1, ' '); gfx_text_c(&f_tiny, SAFE_W / 2, 52 + 4 * 44 + 4, t, C_DIM, C_BG); }
-	}
+	else cl_ct_rows(n);
 	bar_clear();
 	if (n) bar_round(B_OK, C_GREEN, icons[IC_PHONE]);
 	bar_pill(B_P1, "Keypad", 0);
@@ -347,7 +350,7 @@ static void call_key(int k)
 		else if (k == K_UP) cl_hl = (cl_hl + n - 1) % n;
 		else if (k == K_OK && cl_ct_get(cl_hl, &c)) { cl_num = c.id; cl_tab = 0; cl_dial(cl_num); return; }
 		else return;
-		cl_contacts_draw();
+		cl_ct_rows(n);		// (only the rows: no blink)
 		return;
 	}
 	if (cl_tab) {						// Recents

@@ -1228,21 +1228,40 @@ static void tile(int i)
 		// colour and white icon, with a ring round it in the theme's ring colour (C_RING: yellow on Outdoor)
 		int k = i - NV, cx = 30 + k * 160 / 3, y = 266;
 		color_t c = dock[k].color;
-		gfx_round_ring(cx - 19, y - 1, 38, 38, 10, sel ? 3 : 1, sel ? C_RING : C_GROUP, c, C_GROUP);
-		gfx_icon(cx - 10, y + 8, icons_small[dock[k].icon], ICON_SMALL, C_WHITE, c);
+		gfx_tile(cx - 19, y - 1, 38, 38, 10, sel ? 3 : 1, sel ? C_RING : C_GROUP, c, C_GROUP, icons_small[dock[k].icon], 9, 9, ICON_SMALL, C_WHITE);
 		return;
 	}
 	int page = i / PAGE, k = i - page * PAGE;
 	int cx = 37 + (k % 3) * 73, y = 27 + (k / 3) * 73;	// rows 73 apart: the page dots get their own line
-	color_t under = C_BG, c = APP(i).color;
-	gfx_round_ring(cx - 27, y - 1, 54, 54, 14, sel ? 3 : 1, sel ? C_RING : under, c, under);	// Eric (#93), each pixel once
-	gfx_icon(cx - 15, y + 11, icons[APP(i).icon], ICON_SIZE, C_WHITE, c);
-	gfx_text_c(&f_tiny, cx, y + 54, APP(i).name, sel ? C_TEXT : C_DIM, under);	// (the page is cleared first: no fill under it)
-	if (APP(i).id == A_MSGS && inbox_unread()) {	// EA7JRS: the new messages, a red badge on the corner
-		char b[4]; int n = inbox_unread(); if (n > 9) { b[0] = '9'; b[1] = '+'; b[2] = 0; } else { b[0] = (char)('0' + n); b[1] = 0; }
-		gfx_round(cx + 14, y - 5, 18, 18, 9, C_RED, under);
-		gfx_text_c(&f_tiny, cx + 23, y - 2, b, C_WHITE, C_RED);
+	color_t under = C_BG, c = APP(i).color, ring = sel ? C_RING : under, row[60];
+	int t = sel ? 3 : 1, nb = APP(i).id == A_MSGS ? inbox_unread() : 0;	// EA7JRS: the new messages, a red badge on the corner
+	char b[4] = { (char)(nb > 9 ? '9' : '0' + nb), (char)(nb > 9 ? '+' : 0), 0, 0 };
+	gfx_item_t bi = { &f_tiny, (int16_t)(cx + 23 - gfx_text_w(&f_tiny, b) / 2), (int16_t)(y - 2), C_WHITE, b };
+	const uint8_t *m = icons[APP(i).icon];
+	// the tile, its ring (Eric, #93), its icon and the badge, a row at a time made in RAM and written once: the page
+	// turned, each tile is written over the other page's (no clear first, no icon or badge drawn over it after: no blink)
+	for (int j = -4; j < 54; j++) {		// rows from the badge's top (y - 5) to the tile's bottom (y + 53)
+		for (int q = 0; q < 60; q++) row[q] = under;
+		if (j >= 0) {
+			int e = j < 14 ? j : 53 - j < 14 ? 53 - j : 14;
+			gfx_round_row_over(row, 54, 14, e, ring);
+			if (j >= t && j < 54 - t) { int ei = j - t < 14 - t ? j - t : 53 - t - j < 14 - t ? 53 - t - j : 14 - t; gfx_round_row_over(row + t, 54 - 2 * t, 14 - t, ei, c); }
+			if (j >= 12 && j < 12 + ICON_SIZE)
+				for (int q = 0; q < ICON_SIZE; q++) {
+					uint8_t v = m[(j - 12) * ((ICON_SIZE + 1) / 2) + q / 2], al = (q & 1) ? (v & 15) : (v >> 4);
+					if (al) row[12 + q] = gfx_blend(C_WHITE, c, al);
+				}
+		}
+		if (nb && j < 14) {
+			int e = j + 4 < 9 ? j + 4 : 13 - j < 9 ? 13 - j : 9;
+			gfx_round_row_over(row + 41, 18, 9, e, C_RED);
+			gfx_text_row(row, cx - 27, y - 1 + j, 60, &bi, 1);
+		}
+		gfx_row(cx - 27, y - 1 + j, row, 60);
 	}
+	// the name in a box as wide as the slot, painted whole: turning the page writes it over the other page's name
+	gfx_text_box(&f_tiny, cx - 36, y + 54, 73, f_tiny.h, 36 - gfx_text_w(&f_tiny, APP(i).name) / 2, 0, APP(i).name, sel ? C_TEXT : C_DIM, under);
+
 }
 
 static void dock_draw(void)
@@ -1251,14 +1270,24 @@ static void dock_draw(void)
 	for (int k = 0; k < 4; k++) tile(NV + k);
 }
 
+// a page of tiles and its dots, each tile painted whole over the page before (an empty slot cleared): turning the page
+// leaves the top bar and the dock alone and doesn't clear the screen first (it blinked whole)
+static void apps_page(int page)
+{
+	for (int k = 0; k < PAGE; k++) {
+		int i = page * PAGE + k;
+		if (i < NV) tile(i);
+		else gfx_fill(37 + (k % 3) * 73 - 36, 27 + (k / 3) * 73 - 5, 73, 59 + f_tiny.h, C_BG);
+	}
+	for (int p = 0; p < NPAGES; p++)
+		gfx_round(SAFE_W / 2 - NPAGES * 6 + p * 12 + 3, 250, 6, 6, 3, p == page ? C_TEXT : C_SEP, C_BG);
+}
 static void apps_draw(void)
 {
 	int page = app_i < NV ? app_i / PAGE : (page_last < 0 ? 0 : page_last);
 	gfx_fill(0, 0, SAFE_W, SAFE_H, C_BG);
 	status_bar();
-	for (int i = page * PAGE; i < NV && i < page * PAGE + PAGE; i++) tile(i);
-	for (int p = 0; p < NPAGES; p++)
-		gfx_round(SAFE_W / 2 - NPAGES * 6 + p * 12 + 3, 250, 6, 6, 3, p == page ? C_TEXT : C_SEP, C_BG);
+	apps_page(page);
 	dock_draw();
 }
 
@@ -1328,14 +1357,16 @@ static void apps_key(int k)
 	}
 	int npage = app_i < NV ? app_i / PAGE : page;
 	if (app_i < NV) page_last = npage;
-	if (npage != page && app_i < NV) { apps_draw(); return; }
+	if (npage != page && app_i < NV) { apps_page(npage); if (old >= NV) tile(old); return; }	// (the tiles only, and the dock's ring if it left it)
 	if (old != app_i) { tile(old); tile(app_i); }	// (#93: a tile is drawn whole, its ring or none, so the dock stays)
 }
 
 // ---- an app's page: the status bar, a title, a body ----
+static uint8_t redraw_soft;		// an app drawn again over itself (its parts paint their own background): no clear first
+static int hint_y = -1;			// the list's line of keys on this screen (list_hint), -1 none: a toast going clears round it
 static void app_title(const char *t)
 {
-	gfx_fill(0, 0, SAFE_W, SAFE_H, C_BG);
+	if (!redraw_soft) { gfx_fill(0, 0, SAFE_W, SAFE_H, C_BG); hint_y = -1; }
 	status_bar();
 	if (gfx_text_w(&f_big, t) <= SAFE_W - 8) gfx_text_c(&f_big, SAFE_W / 2, 19, t, C_TEXT, C_BG);
 	else gfx_text_c(&f_med, SAFE_W / 2, 22, t, C_TEXT, C_BG);	// 1.6: a title too wide for the big size (it was cut at both edges)
@@ -1656,6 +1687,16 @@ static void empty_card_at(int y, int icon, color_t col, const char *l1, const ch
 	gfx_text_c(&f_tiny, SAFE_W / 2, y + 112, l2, C_DIM, C_CARD);
 	if (l3) gfx_text_c(&f_tiny, SAFE_W / 2, y + 128, l3, C_DIM, C_CARD);
 }
+// the line being typed (Text, Chats): its rounded box painted once, the end of the text and the cursor in it (typing
+// redraws only this, not the texts above)
+static void compose_draw(const char *empty)
+{
+	const char *s = tx_comp;
+	while (*s && gfx_text_w(&f_small, s) > 190) s++;
+	int w = gfx_text_w(&f_small, s);
+	gfx_item_t it[2] = { { &f_small, 14, 262, tx_clen ? C_TEXT : C_DIM, tx_clen ? s : empty }, { &f_small, (int16_t)(14 + w), 261, C_BLUE, "|" } };
+	gfx_text_round(CARD_X, 256, CARD_W, 32, 12, C_CARD, C_BG, it, tx_clen ? 2 : 1);
+}
 static void text_draw(int full)
 {
 	char t[80], *p;
@@ -1702,14 +1743,7 @@ static void text_draw(int full)
 		for (int l = 0; l < lines; l++) gfx_text(&f_tiny, x + 8, y + 4 + l * 16, ln[l], mine ? C_WHITE : C_TEXT, mine ? C_BLUE : C_GROUP);
 		y -= 6;
 	}
-	gfx_round(CARD_X, 256, CARD_W, 32, 12, C_CARD, C_BG);
-	if (tx_clen) {			// the end of what is typed, as much as fits
-		const char *s = tx_comp;
-		while (*s && gfx_text_w(&f_small, s) > 190) s++;
-		gfx_text(&f_small, 14, 262, s, C_TEXT, C_CARD);
-		gfx_fill(14 + gfx_text_w(&f_small, s) + 1, 263, 2, 17, C_BLUE);	// the cursor
-	}
-	else gfx_text(&f_small, 14, 262, dmr ? "Type a DMR text" : "Type a text", C_DIM, C_CARD);
+	compose_draw(dmr ? "Type a DMR text" : "Type a text");
 }
 static void text_key(int k)
 {
@@ -1720,7 +1754,7 @@ static void text_key(int k)
 		if (d == tx_tapkey && tx_tap_ms < 1000 && tx_clen) { tx_tapi = (tx_tapi + 1) % n; tx_comp[tx_clen - 1] = set[tx_tapi]; }
 		else if (tx_clen < 50) { tx_tapi = 0; tx_comp[tx_clen++] = set[0]; tx_comp[tx_clen] = 0; }
 		tx_tapkey = d; tx_tap_ms = 0;
-		text_draw(0);
+		compose_draw("");	// (only the line typed: the texts above don't blink)
 		return;
 	}
 	tx_tapkey = -1;
@@ -1729,9 +1763,9 @@ static void text_key(int k)
 		static int qi = -1; int nq = (int)(sizeof quick / sizeof quick[0]);
 		qi = k == K_P2 ? (qi + 1) % nq : (qi + nq - 1) % nq;
 		strcpy(tx_comp, quick[qi]); tx_clen = (int)strlen(tx_comp);
-		text_draw(0); return;
+		compose_draw(""); return;
 	}
-	if ((k == K_STAR || k == K_HASH) && tx_clen) { tx_comp[--tx_clen] = 0; text_draw(0); return; }	// both delete (the polarity finds itself)
+	if ((k == K_STAR || k == K_HASH) && tx_clen) { tx_comp[--tx_clen] = 0; compose_draw(rv.mode == 1 ? "Type a DMR text" : "Type a text"); return; }	// both delete (the polarity finds itself)
 	if (k == K_OK && tx_clen) {
 		// keypad letters are upper case; the other radios show them as typed
 		if (radio_text_send(tx_comp)) { tx_clen = 0; tx_comp[0] = 0; text_draw(0); }
@@ -1971,14 +2005,16 @@ static void clock_set_draw(int full)
 		gfx_text_c(&f_tiny, SAFE_W / 2, 270, "The GPS sets it by itself", C_DIM, C_BG);
 		gfx_text_c(&f_tiny, SAFE_W / 2, 286, "when it has the time", C_DIM, C_BG);
 	}
-	gfx_fill(12, 60, 198, 108, C_CARD);
+	char d[16];		// the time and the date typed so far, in one panel painted whole (it is drawn every second)
 	for (int i = 0; i < 4; i++) t[i + (i >= 2)] = i < ck_n ? ck_dig[i] : '-';
 	t[2] = ':'; t[5] = 0;
-	gfx_text_c(&f_freq, SAFE_W / 2, 66, t, ck_n >= 4 ? C_TEXT : C_ORANGE, C_CARD);
-	for (int i = 0; i < 6; i++) t[i + i / 2] = 4 + i < ck_n ? ck_dig[4 + i] : '-';
-	t[2] = t[5] = '/'; t[8] = 0;
-	gfx_text_c(&f_med, SAFE_W / 2, 122, t, ck_n > 4 ? (ck_n == 10 ? C_TEXT : C_ORANGE) : C_DIM, C_CARD);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 150, "day / month / year", C_DIM, C_CARD);
+	for (int i = 0; i < 6; i++) d[i + i / 2] = 4 + i < ck_n ? ck_dig[4 + i] : '-';
+	d[2] = d[5] = '/'; d[8] = 0;
+	{ static const char dmy[] = "day / month / year";
+	  gfx_item_t it[3] = { { &f_freq, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_freq, t) / 2), 66, ck_n >= 4 ? C_TEXT : C_ORANGE, t },
+			       { &f_med, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_med, d) / 2), 122, ck_n > 4 ? (ck_n == 10 ? C_TEXT : C_ORANGE) : C_DIM, d },
+			       { &f_tiny, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_tiny, dmy) / 2), 150, C_DIM, dmy } };
+	  gfx_text_panel(12, 60, 198, 108, C_CARD, it, 3); }
 }
 static int clock_set_apply(void)	// the local time typed, to UTC
 {
@@ -2223,7 +2259,8 @@ static void list_rows(void)
 }
 static void list_hint(const char *hint)
 {
-	gfx_text_box(&f_tiny, 0, LIST_Y + LROWS * LROW_H + 8, SAFE_W, f_tiny.h, SAFE_W / 2 - gfx_text_w(&f_tiny, hint) / 2, 0, hint, C_DIM, C_BG);
+	hint_y = LIST_Y + LROWS * LROW_H + 8;
+	gfx_text_box(&f_tiny, 0, hint_y, SAFE_W, f_tiny.h, SAFE_W / 2 - gfx_text_w(&f_tiny, hint) / 2, 0, hint, C_DIM, C_BG);
 }
 static void list_draw(const char *title, const char *hint)
 {
@@ -2376,6 +2413,8 @@ static void scan_draw_part(int full)
 
 // ---- broadcast FM (SK2 anywhere) ----
 static int fm_rssi, fm_stereo, fm_chip = -1;
+#define FM_BOX_X (CARD_X + 6)		// the card's lines: each one a box painted whole (the panel has no frame buffer:
+#define FM_BOX_W (CARD_W - 12)		// a part cleared and drawn again blinks), the card itself only on a fresh screen
 // RDS: the call letters (from the PI code, the first thing a station sends) big, then its name and text; only this
 // part is drawn again as the pieces come in
 static void fm_draw_rds(void)
@@ -2394,46 +2433,59 @@ static void fm_draw_rds(void)
 		strncpy(b, rt, 47); b[47] = 0;
 		n = (int)strlen(b); while (n && b[n - 1] == ' ') b[--n] = 0;
 	}
-	gfx_fill(CARD_X + 8, 196, CARD_W - 16, 44, C_CARD);
-	if (a[0]) { if (gfx_text_w(&f_med, a) <= SAFE_W - 24) gfx_text_c(&f_med, SAFE_W / 2, 197, a, C_TEXT, C_CARD); else text_fit(&f_med, 12, 197, a, C_TEXT, C_CARD, SAFE_W - 10); }
+	// each line in its own box, painted once (no clear first: the panel has no frame buffer, a cleared line blinks)
+	const font_t *f1 = &f_med; int y1 = 1; color_t c1 = C_TEXT;
+	if (a[0]) { if (gfx_text_w(&f_med, a) > FM_BOX_W) { f1 = &f_small; y1 = 4; fit_dots(f1, a, FM_BOX_W); } }
 	else if (fm_on) {	// 1.5: how much RDS the chip hears here, so a station with none can be told from a weak one
 		uint16_t g = 0, c = 0; bcast_rds_counts(&g, &c);
 		if (!g) put_s(a, "Waiting for RDS: none heard yet");
 		else { p = put_s(a, "Waiting for RDS: "); p = put_u(p, g, 1, ' '); p = put_s(p, " heard, "); p = put_u(p, c, 1, ' '); put_s(p, " usable"); }
-		gfx_text_c(&f_tiny, SAFE_W / 2, 202, a, C_SEP, C_CARD);
+		f1 = &f_tiny; y1 = 6; c1 = C_SEP; fit_dots(f1, a, FM_BOX_W);
 	}
-	if (b[0]) { if (gfx_text_w(&f_tiny, b) <= SAFE_W - 28) gfx_text_c(&f_tiny, SAFE_W / 2, 224, b, C_DIM, C_CARD); else text_fit(&f_tiny, 14, 224, b, C_DIM, C_CARD, 206); }
+	fit_dots(&f_tiny, b, FM_BOX_W);
+	gfx_text_box(f1, FM_BOX_X, 196, FM_BOX_W, 24, (FM_BOX_W - gfx_text_w(f1, a)) / 2, y1, a, c1, C_CARD);
+	gfx_text_box(&f_tiny, FM_BOX_X, 220, FM_BOX_W, 20, (FM_BOX_W - gfx_text_w(&f_tiny, b)) / 2, 4, b, C_DIM, C_CARD);
 }
 static void fm_draw_part(int full)
 {
 	char t[80], *p;
 	if (full) {
-		app_title("FM radio");
-		gfx_round(83, 58, 54, 54, 14, C_PINK, C_BG);
-		gfx_icon(95, 70, icons[IC_FM], ICON_SIZE, C_WHITE, C_PINK);
-		if (fm_list) {
-			gfx_text_c(&f_tiny, SAFE_W / 2, 254, "Up/Down: pick   OK or 1-9: tune", C_DIM, C_BG);
-			gfx_text_c(&f_tiny, SAFE_W / 2, 270, "*: delete   Back: close", C_DIM, C_BG);
-		} else {
-			gfx_text_c(&f_tiny, SAFE_W / 2, 254, "Up/Down: seek   P1/P2: 0.1 MHz", C_DIM, C_BG);
-			gfx_text_c(&f_tiny, SAFE_W / 2, 270, "0-9: type 1011 or 999   OK: on / off", C_DIM, C_BG);
-			gfx_text_c(&f_tiny, SAFE_W / 2, 286, "#: save   *: presets   SK2: stop", C_DIM, C_BG);
+		if (!redraw_soft) {	// (over itself: the title and the tile are there already)
+			app_title("FM radio");
+			gfx_round(83, 58, 54, 54, 14, C_PINK, C_BG);
+			gfx_icon(95, 70, icons[IC_FM], ICON_SIZE, C_WHITE, C_PINK);
 		}
+		// the keys, each line a box painted whole (a redraw over itself, after a toast or the presets, doesn't blink)
+		static const char *const keys[2][3] = { { "Up/Down: seek   P1/P2: 0.1 MHz", "0-9: type 1011 or 999   OK: on / off", "#: save   *: presets   SK2: stop" },
+							{ "Up/Down: pick   OK or 1-9: tune", "*: delete   Back: close", "" } };
+		for (int i = 0; i < 3; i++) { const char *s = keys[fm_list != 0][i]; gfx_text_box(&f_tiny, 0, 252 + 16 * i, SAFE_W, 16, (SAFE_W - gfx_text_w(&f_tiny, s)) / 2, 2, s, C_DIM, C_BG); }
+		gfx_fill(0, 300, SAFE_W, SAFE_H - 300, C_BG);	// (the toast's place, below them)
 	}
-	gfx_round(CARD_X, 120, CARD_W, 124, 14, C_CARD, C_BG);
-	if (fm_list) {	// the presets, two columns of four
-		int n = fmp_count(saved.x + FMP_AT);
-		if (!n) gfx_text_c(&f_small, SAFE_W / 2, 170, "No presets: # saves one", C_DIM, C_CARD);
-		for (int i = 0; i < n; i++) {
-			int f = fmp_get(saved.x + FMP_AT, i);
-			p = put_u(t, (uint32_t)(i + 1), 1, ' '); p = put_s(p, "  "); p = put_u(p, (uint32_t)f / 10, 1, ' '); *p++ = '.'; p = put_u(p, (uint32_t)f % 10, 1, '0'); *p = 0;
-			gfx_text(&f_small, CARD_X + 14 + i / 4 * 110, 128 + i % 4 * 22, t, i == fm_sel ? C_ORANGE : (uint32_t)f * 100 == fm_khz ? C_GREEN : C_TEXT, C_CARD);
+	int n = fm_list ? fmp_count(saved.x + FMP_AT) : 0;
+	// the card itself only on a fresh screen; inside it, every layout paints the whole of 126-240 in boxes, so going
+	// from one to the other (the station, the presets) doesn't blink either
+	if (full && !redraw_soft) gfx_round(CARD_X, 120, CARD_W, 124, 14, C_CARD, C_BG);
+	if (fm_list && !n) { gfx_text_box(&f_small, FM_BOX_X, 126, FM_BOX_W, 114, (FM_BOX_W - gfx_text_w(&f_small, "No presets: # saves one")) / 2, 44, "No presets: # saves one", C_DIM, C_CARD); return; }
+	if (fm_list) {	// the presets, two columns of four: a row of the two in one box (a slot past the last one: blank)
+		char c2[2][16];
+		for (int r = 0; r < 4; r++) {
+			gfx_item_t it[2]; int ni = 0;
+			for (int col = 0; col < 2; col++) {
+				int i = col * 4 + r;
+				if (i >= n) continue;
+				int f = fmp_get(saved.x + FMP_AT, i);
+				p = put_u(c2[col], (uint32_t)(i + 1), 1, ' '); p = put_s(p, "  "); p = put_u(p, (uint32_t)f / 10, 1, ' '); *p++ = '.'; p = put_u(p, (uint32_t)f % 10, 1, '0'); *p = 0;
+				it[ni++] = (gfx_item_t){ &f_small, (int16_t)(CARD_X + 14 + col * 110), (int16_t)(129 + r * 24), i == fm_sel ? C_ORANGE : (uint32_t)f * 100 == fm_khz ? C_GREEN : C_TEXT, c2[col] };
+			}
+			gfx_text_panel(FM_BOX_X, 126 + r * 24, FM_BOX_W, 24, C_CARD, it, ni);
 		}
+		gfx_text_box(&f_tiny, FM_BOX_X, 222, FM_BOX_W, 18, 0, 0, "", C_DIM, C_CARD);
 		return;
 	}
 	if (fm_chip == 0) {
-		gfx_text_c(&f_small, SAFE_W / 2, 150, "The FM chip didn't answer", C_ORANGE, C_CARD);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 176, "Tools > Radio check shows the details", C_DIM, C_CARD);
+		gfx_item_t it[2] = { { &f_small, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_small, "The FM chip didn't answer") / 2), 150, C_ORANGE, "The FM chip didn't answer" },
+				     { &f_tiny, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_tiny, "Tools > Radio check shows the details") / 2), 176, C_DIM, "Tools > Radio check shows the details" } };
+		gfx_text_panel(FM_BOX_X, 126, FM_BOX_W, 114, C_CARD, it, 2);
 		return;
 	}
 	if (fm_n) {	// typing: the digits so far, the decimal point before the last one
@@ -2443,9 +2495,10 @@ static void fm_draw_part(int full)
 		*p = 0;
 	} else { p = put_u(t, fm_khz / 1000, 1, ' '); *p++ = '.'; p = put_u(p, (fm_khz % 1000) / 100, 1, '0'); }
 	int w = gfx_text_w(&f_freq, t), x0 = (SAFE_W - w - 40) / 2;
-	gfx_round(CARD_X + 4, 126, CARD_W - 8, 60, 10, C_CARD, C_CARD);
-	gfx_text(&f_freq, x0, 130, t, fm_n ? C_ORANGE : fm_on ? C_TEXT : C_DIM, C_CARD);
-	gfx_text(&f_small, x0 + w + 6, 150, "MHz", C_DIM, C_CARD);
+	{	// the frequency and "MHz" in one box, painted once
+		gfx_item_t it[2] = { { &f_freq, (int16_t)x0, 130, fm_n ? C_ORANGE : fm_on ? C_TEXT : C_DIM, t }, { &f_small, (int16_t)(x0 + w + 6), 150, C_DIM, "MHz" } };
+		gfx_text_panel(FM_BOX_X, 126, FM_BOX_W, 48, C_CARD, it, 2);
+	}
 	if (fm_on) {
 		p = put_s(t, fm_stereo ? "Stereo   signal " : "Mono   signal ");
 		p = put_u(p, (uint32_t)fm_rssi, 1, ' ');
@@ -2456,9 +2509,10 @@ static void fm_draw_part(int full)
 			*p = 0;
 		}
 	} else put_s(t, "Off");
-	gfx_text_c(&f_small, SAFE_W / 2, 176, t, fm_on ? C_GREEN : C_DIM, C_CARD);
+	gfx_text_box(&f_small, FM_BOX_X, 174, FM_BOX_W, 22, (FM_BOX_W - gfx_text_w(&f_small, t)) / 2, 2, t, fm_on ? C_GREEN : C_DIM, C_CARD);
 	fm_draw_rds();
 }
+static void fm_redraw(void) { redraw_soft = 1; fm_draw_part(1); redraw_soft = 0; }	// the whole screen, over itself
 static void fm_toggle(void)
 {
 	if (fm_on) { bcast_off(); fm_on = 0; radio_hold(0); }
@@ -2617,27 +2671,38 @@ static void other_put(int vfo, int z, int i, uint32_t hz)
 	side_show_other();
 }
 static void dual_set(int on) { radio_dual(on); saved.x[136] = (uint8_t)(on != 0); settings_dirty(); }
-static void dual_draw(void)
+// a line for a panel: the medium type when it fits in w, else the small one 3 px lower, cut with ".." (as text_fit)
+static gfx_item_t fit_line(const font_t *f, int x, int y, char *s, int w, color_t fg)
 {
-	char t[80], *p;
+	if (f == &f_med && gfx_text_w(f, s) > w) { f = &f_small; y += 3; }
+	fit_dots(f, s, w);
+	return (gfx_item_t){ f, (int16_t)x, (int16_t)y, fg, s };
+}
+static void dual_part(void)		// the card and the on / off line, each painted whole (no clear first: no blink)
+{
+	char t1[80], t2[80], t3[80], *p;
 	int vfo, z, i; uint32_t hz;
 	other_get(&vfo, &z, &i, &hz);
 	int b = saved.x[150] == 1;		// this side is B (the other one is A)
+	p = put_s(t1, rv.name); p = put_s(p, "  "); put_freq(p, rv.hz, 3);
+	p = put_s(t2, b ? "SIDE A  " : "SIDE B  "); put_s(p, vfo ? "VFO" : zone_name(z));
+	if (vfo) { p = put_freq(t3, hz, 4); put_s(p, " MHz"); }
+	else { const chan_t *c = zone_chan(z, i); p = put_s(t3, c->name); p = put_s(p, "  "); put_freq(p, c->rx, 3); }
+	gfx_item_t it[4] = { { &f_small, 16, 122, C_DIM, b ? "SIDE B  (this side)" : "SIDE A  (this side)" },
+			     fit_line(&f_med, 16, 140, t1, 184, C_TEXT), fit_line(&f_small, 16, 174, t2, 184, C_TEAL), fit_line(&f_med, 16, 192, t3, 184, C_TEXT) };
+	gfx_text_panel(CARD_X + 6, 120, CARD_W - 12, 116, C_CARD, it, 4);
+	const char *s = radio_dual_on() ? "Dual watch ON" : "Dual watch off";
+	gfx_text_box(&f_med, 0, 244, SAFE_W, 28, (SAFE_W - gfx_text_w(&f_med, s)) / 2, 2, s, radio_dual_on() ? C_GREEN : C_DIM, C_BG);
+}
+static void dual_draw(void)
+{
 	app_title("Dual watch");
 	gfx_round(83, 54, 54, 54, 14, C_ORANGE, C_BG);
 	gfx_icon(95, 66, icons[IC_DUAL], ICON_SIZE, C_WHITE, C_ORANGE);
 	gfx_round(CARD_X, 116, CARD_W, 124, 14, C_CARD, C_BG);
-	gfx_text(&f_small, 16, 122, b ? "SIDE B  (this side)" : "SIDE A  (this side)", C_DIM, C_CARD);
-	p = put_s(t, rv.name); p = put_s(p, "  "); put_freq(p, rv.hz, 3);
-	text_fit(&f_med, 16, 140, t, C_TEXT, C_CARD, 200);
-	p = put_s(t, b ? "SIDE A  " : "SIDE B  "); put_s(p, vfo ? "VFO" : zone_name(z));
-	text_fit(&f_small, 16, 174, t, C_TEAL, C_CARD, 200);
-	if (vfo) { p = put_freq(t, hz, 4); put_s(p, " MHz"); }
-	else { const chan_t *c = zone_chan(z, i); p = put_s(t, c->name); p = put_s(p, "  "); put_freq(p, c->rx, 3); }
-	text_fit(&f_med, 16, 192, t, C_TEXT, C_CARD, 200);
-	gfx_text_c(&f_med, SAFE_W / 2, 246, radio_dual_on() ? "Dual watch ON" : "Dual watch off", radio_dual_on() ? C_GREEN : C_DIM, C_BG);
 	gfx_text_c(&f_tiny, SAFE_W / 2, 274, "OK: on / off   Up Down: its channel", C_DIM, C_BG);
 	gfx_text_c(&f_tiny, SAFE_W / 2, 290, "P1 P2: its zone   * at home: swap", C_DIM, C_BG);
+	dual_part();
 }
 static void dual_key(int k)
 {
@@ -2775,6 +2840,7 @@ static void pager_row(int i, char *a, char *b)	// 1.6: the capcode, then the pag
 	int h = pg->hour; if (!settings[SET_HOURS].v) h = h % 12 ? h % 12 : 12;
 	p = put_u(b, (uint32_t)h, 1, ' '); *p++ = ':'; put_u(p, pg->minute, 2, '0');
 }
+static void pager_lines(void);
 static void pager_draw(void)
 {
 	char t[80], *p;
@@ -2804,17 +2870,21 @@ static void pager_draw(void)
 	}
 	list_draw("Pager  (receive only)", "");	// (GitHub point 43: what it is, and how pages get to it)
 	if (!npages) empty_card(IC_PAGER, C_PURPLE, "Receives POCSAG and FLEX", "Sent from a paging network (DAPNET)");
-	gfx_fill(0, 272, SAFE_W, 38, C_BG);	// 1.6: below the list's three tall rows (they end at 271)
+	pager_lines();
+}
+static void pager_lines(void)		// the channel and the capcode filter under the list: each line painted whole
+{
+	char t[80], *p;
 	p = put_freq(t, rv.hz, 4); p = put_s(p, pager_hz[pager_i] == 439987500 ? " DAPNET  syncs " : pager_hz[pager_i] == 169650000 ? " FLEX   syncs " : !pager_hz[pager_i] ? " yours  syncs " : " MHz   syncs "); put_u(p, pager_hz[pager_i] == 169650000 ? flex_syncs : pocsag_syncs, 1, ' ');
-	gfx_text_c(&f_tiny, SAFE_W / 2, 274, t, C_CYAN, C_BG);
+	line_c(&f_tiny, 272, 16, 274, t, C_CYAN);
 	if (pager_pfxn) {	// the capcode filter: the digits typed, the rest as x
 		p = put_s(t, "Capcode ");
 		uint32_t d = 1; for (int i = 1; i < pager_pfxn; i++) d *= 10;
 		for (int i = 0; i < 7; i++) { if (i < pager_pfxn) { *p++ = (char)('0' + pager_pfx / d % 10); d = d > 1 ? d / 10 : 1; } else *p++ = 'x'; }
 		*p = 0;
 		put_s(p, "   *: del  #: all");
-		gfx_text_c(&f_tiny, SAFE_W / 2, 290, t, C_ORANGE, C_BG);
-	} else gfx_text_c(&f_tiny, SAFE_W / 2, 290, "P1/P2 channel  OK read  0-9 filter", C_DIM, C_BG);
+		line_c(&f_tiny, 288, 22, 290, t, C_ORANGE);
+	} else line_c(&f_tiny, 288, 22, 290, "P1/P2 channel  OK read  0-9 filter", C_DIM);
 }
 static void pager_open(void)
 {
@@ -3428,7 +3498,7 @@ static void app_key(int k)
 	if (k == K_BACK && (app_id == A_FIND || app_id == A_VOR || app_id == A_FCOUNT || app_id == A_TRACKAPP)) { if (app_id == A_VOR) radio_decoders(0); if (app_id == A_FCOUNT) rf_counter(0); open_app(A_TOOLS); return; }
 	if (k == K_SK2 && !(app_id == A_GAME && gm_cur != GM_MENU)) { sk2_action(); return; }	// not in the middle of a game
 	if (k == K_BACK && app_id == A_GAME && games_back()) return;
-	if (k == K_BACK && app_id == A_FM && fm_list) { fm_list = 0; fm_draw_part(1); return; }
+	if (k == K_BACK && app_id == A_FM && fm_list) { fm_list = 0; fm_redraw(); return; }
 	if (k == K_BACK && app_id == A_FM && fm_n) { fm_n = 0; fm_draw_part(0); return; }
 	if (k == K_BACK && app_id == A_P25 && p25_editing) { p25_editing = 0; p25_draw(0); return; }
 	if (k == K_BACK && app_id == A_INBOX && inbox_back()) return;	// EA7JRS
@@ -3464,11 +3534,11 @@ static void app_key(int k)
 	case A_INBOX: inbox_key(k); break;	// EA7JRS
 	case A_CHATS: chats_key(k); break;
 	case A_MSGS:
-		if (k == K_UP || k == K_DOWN) { list_key(k); msgs_draw(); break; }
+		if (k == K_UP || k == K_DOWN) { if (list_key(k)) list_hint(msg_apps[lst_i < NMSGAPPS ? lst_i : 0].what); break; }	// (only the rows and the line under them)
 		if (k == K_OK || (k >= K_1 && k <= K_5)) { int i = k == K_OK ? lst_i : k - K_1; if (i < NMSGAPPS) msgs_open(i); }
 		break;
 	case A_DV:			// EA7JRS: the DV tile's list
-		if (k == K_UP || k == K_DOWN) { list_key(k); dvapps_draw(); break; }
+		if (k == K_UP || k == K_DOWN) { if (list_key(k)) list_hint(dv_apps[lst_i < 4 ? lst_i : 0].what); break; }	// (only the rows and the line under them)
 		if (k == K_OK || (k >= K_1 && k <= K_4)) { int i = k == K_OK ? lst_i : k - K_1; if (i < 4) open_app(dv_apps[i].app); }
 		break;
 	case A_CLOCK:
@@ -3773,11 +3843,11 @@ static void app_key(int k)
 			else if (k == K_OK && n) {
 				fm_khz = (uint32_t)fmp_get(saved.x + FMP_AT, fm_sel) * 100; fm_list = 0;
 				if (!fm_on) fm_toggle(); else bcast_tune(fm_khz);
-				saved.fm_khz = fm_khz; settings_dirty(); fm_draw_part(1); return;
+				saved.fm_khz = fm_khz; settings_dirty(); fm_redraw(); return;
 			}
 			fm_draw_part(0); return;
 		}
-		if (k == K_STAR) { fm_list = 1; fm_sel = 0; fm_draw_part(1); return; }
+		if (k == K_STAR) { fm_list = 1; fm_sel = 0; fm_redraw(); return; }
 		if (k == K_HASH) {
 			int r = fmp_add(saved.x + FMP_AT, fm_khz);
 			if (r > 0) settings_dirty();
@@ -3850,14 +3920,14 @@ static void app_key(int k)
 	case A_SAT: sats_key(k); break;
 	case A_PAGER:
 		if (page_view >= 0) { if (k == K_BACK) { page_view = -1; pager_draw(); } return; }
-		if ((k >= K_0 && k <= K_9) || k == K_STAR || k == K_HASH) { pfx_key(k); pager_draw(); return; }
-		if (k == K_P1 || k == K_P2) { pager_i = (pager_i + (k == K_P2 ? 1 : NPAGER - 1)) % NPAGER; radio_vfo(pager_freq(pager_i)); pager_draw(); return; }
+		if ((k >= K_0 && k <= K_9) || k == K_STAR || k == K_HASH) { pfx_key(k); pager_lines(); return; }	// (only the lines that change)
+		if (k == K_P1 || k == K_P2) { pager_i = (pager_i + (k == K_P2 ? 1 : NPAGER - 1)) % NPAGER; radio_vfo(pager_freq(pager_i)); pager_lines(); return; }
 		if (k == K_OK && lst_n) { page_view = lst_i; pager_draw(); return; }
 		list_key(k);
 		break;
 	case A_DUAL:
 		dual_key(k);
-		dual_draw();
+		dual_part();	// (only what changed: the card and on / off)
 		break;
 	}
 }
@@ -4383,36 +4453,42 @@ void ui_knob(int dir)
 
 // ---- the power-on PIN: four digits, asked at power-on (Settings > Power-on PIN; set when it is switched on).
 // Forgotten: the PC page's "Reset settings" clears it ----
+static void pin_part(void)		// what changes as digits are typed: each part painted whole, nothing cleared first
+{
+	const char *q = pin_new == 1 ? "Choose a 4-digit PIN" : pin_new == 2 ? "Type it again" : "Enter your PIN";
+	gfx_text_box(&f_med, 0, 122, SAFE_W, 28, (SAFE_W - gfx_text_w(&f_med, q)) / 2, 2, q, C_TEXT, C_BG);
+	for (int i = 0; i < 4; i++) gfx_round(56 + i * 30, 170, 18, 18, 9, i < pin_n ? C_TEXT : C_SEP, C_BG);	// (a dot over itself)
+	const char *h = pin_new ? "Back: cancel" : "Back: delete a digit";
+	gfx_text_box(&f_tiny, 0, 268, SAFE_W, 18, (SAFE_W - gfx_text_w(&f_tiny, h)) / 2, 2, h, C_DIM, C_BG);
+	gfx_fill(0, 286, SAFE_W, SAFE_H - 286, C_BG);	// (a toast's place)
+}
 static void pin_draw(void)
 {
 	gfx_fill(0, 0, SAFE_W, SAFE_H, C_BG);
 	status_bar();
 	gfx_round(80, 50, 60, 60, 16, C_BLUE, C_BG);
 	gfx_icon(95, 65, icons[IC_TOOLS], ICON_SIZE, C_WHITE, C_BLUE);
-	gfx_text_c(&f_med, SAFE_W / 2, 124, pin_new == 1 ? "Choose a 4-digit PIN" : pin_new == 2 ? "Type it again" : "Enter your PIN", C_TEXT, C_BG);
-	for (int i = 0; i < 4; i++) gfx_round(56 + i * 30, 170, 18, 18, 9, i < pin_n ? C_TEXT : C_SEP, C_BG);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 270, pin_new ? "Back: cancel" : "Back: delete a digit", C_DIM, C_BG);
+	pin_part();
 }
 static void pin_key(int k)
 {
 	if (k == K_BACK) {
 		if (pin_n) pin_n--;
 		else if (pin_new) { settings[SET_PIN].v = 0; *slot(SET_PIN) = 0; settings_dirty(); screen = S_SETTINGS; settings_draw(); return; }
-		pin_draw(); return;
+		pin_part(); return;
 	}
 	if (k < K_0 || k > K_9 || pin_n >= 4) return;
 	pin_try[pin_n++] = (char)('0' + k - K_0);
-	pin_draw();
-	if (pin_n < 4) return;
+	if (pin_n < 4) { pin_part(); return; }	// (the fourth isn't drawn: the dots empty again at once, it only blinked)
 	pin_try[4] = 0; pin_n = 0;
-	if (pin_new == 1) { memcpy(pin_first, pin_try, 5); pin_new = 2; pin_draw(); return; }
+	if (pin_new == 1) { memcpy(pin_first, pin_try, 5); pin_new = 2; pin_part(); return; }
 	if (pin_new == 2) {
-		if (memcmp(pin_first, pin_try, 4)) { pin_new = 1; pin_draw(); toast("They didn't match: again"); return; }
+		if (memcmp(pin_first, pin_try, 4)) { pin_new = 1; pin_part(); toast("They didn't match: again"); return; }
 		saved.x[200] = 0xA5; memcpy(&saved.x[201], pin_try, 4); *slot(SET_PIN) = 1; settings_dirty();
 		pin_new = 0; screen = S_SETTINGS; settings_draw(); toast("PIN set"); return;
 	}
 	if (!memcmp(&saved.x[201], pin_try, 4)) { screen = S_HOME; home_draw(); return; }
-	pin_draw(); toast("Wrong PIN");
+	pin_part(); toast("Wrong PIN");
 }
 
 // 1.3: what a crash shows (board.c's trap calls it, the interrupts off): which exception and where, for a report.
@@ -4578,7 +4654,7 @@ void ui_tick(uint32_t ms)
 	if (nument_want && screen == S_SETTINGS) { int w = nument_want; nument_want = 0; nument_open(w); }
 	{ static uint8_t once; if (!once) { once = 1; if (saved.x[136] == 1) radio_dual(1); } }	// 1.3: dual watch as it was at power-off
 	{ static uint32_t up_ms, ib_seq; up_ms += ms; inbox_clock(rv.hour, rv.minute, up_ms / 60000u); dmr_clock_min = (uint16_t)(rv.hour * 60 + rv.minute);	// EA7JRS: the inbox's clock; a new message shows
-	  if (inbox_seq != ib_seq) { ib_seq = inbox_seq; if (screen == S_APPS) apps_draw(); else if (screen == S_APP && (app_id == A_INBOX || app_id == A_MSGS)) app_draw(); } }
+	  if (inbox_seq != ib_seq) { ib_seq = inbox_seq; if (screen == S_APPS) apps_draw(); else if (screen == S_APP && (app_id == A_INBOX || app_id == A_MSGS) && inbox_seq != inbox_drawn_seq) app_draw(); } }	// (not again for what it showed when opened)
 	keys11_tick(ms); star_tick(ms); gw_tick(ms); ssdv_tick(); mt_ms += ms; del_ms += ms; tr_clear_ms += ms; if (skip_ms < 999999) skip_ms += ms;
 	wx_same_tick(ms); wxalert_tick(ms); sleep11_tick(ms); pass_alarm_tick(ms);
 	dmrchk_track(ms);
@@ -4680,7 +4756,19 @@ void ui_tick(uint32_t ms)
 	}
 	if (toast_ms) {
 		toast_ms = toast_ms > ms ? toast_ms - ms : 0;
-		if (!toast_ms) ui_redraw();
+		if (!toast_ms) {	// the toast gone: what was under it. The screen is drawn again over itself, not cleared first (it
+				// blinked whole each time): only the toast's strip at the bottom is cleared
+			if (screen == S_APP && app_id == A_FM) fm_redraw();
+			else if (screen == S_PIN) pin_part();
+			else if (screen == S_APP) {
+				if (hint_y >= 274 && hint_y < SAFE_H) {	// a list: its line of keys is painted whole again, so not cleared first
+					gfx_fill(0, 274, SAFE_W, hint_y - 274, C_BG);
+					gfx_fill(0, hint_y + f_tiny.h, SAFE_W, SAFE_H - hint_y - f_tiny.h, C_BG);
+				} else gfx_fill(0, 274, SAFE_W, SAFE_H - 274, C_BG);
+				redraw_soft = 1; app_draw(); redraw_soft = 0;
+			}
+			else ui_redraw();
+		}
 	}
 	sec_acc += ms;
 	if (gps.tod_ok) { local_time(); if (!time_known) { time_known = 1; last_minute = 255; } }	// (any time, not only the GPS's)
@@ -4797,7 +4885,7 @@ void ui_tick(uint32_t ms)
 		p25_track();
 		if (screen == S_APP && app_id == A_P25) p25_draw(0);
 		{ static uint32_t ts1, ts2; if (screen == S_APP && app_id == A_TEXT && (wxt.seq != ts1 || dmr_msg_seq != ts2)) { ts1 = wxt.seq; ts2 = dmr_msg_seq; text_draw(0); } }
-		{ static uint32_t cs; if (screen == S_APP && app_id == A_CHATS && dmr_msg_seq != cs) { cs = dmr_msg_seq; if (chv == CV_CHAT) chat_draw(0); else if (chv == CV_LIST) chats_draw(); } }	// Chats: a text in, or yours sent
+		if (screen == S_APP && app_id == A_CHATS && dmr_msg_seq != chat_drawn_seq && chv != CV_NEW) { if (chv == CV_CHAT) chat_draw(0); else chats_draw(); }	// Chats: a text in, or yours sent
 		{ static uint32_t vs; if (screen == S_APP && app_id == A_CHATS && chv == CV_CHAT && chat_via_sig() != vs) { vs = chat_via_sig(); chat_via(); } }	// another channel: says where texts go now
 		{ static uint32_t sig_seen; if (screen == S_APP && app_id == A_SIGNALS && an_heard.seq != sig_seen) { sig_seen = an_heard.seq; signals_draw(0); } }
 		if (screen == S_HOME && rv.mode == 6 && !entry[0] && !chn_entry[0] && !toast_ms) {

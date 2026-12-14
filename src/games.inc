@@ -409,21 +409,27 @@ static void pm_tick(uint32_t ms)
 static void pm_key(int k) { int d = gm_dir(k); if (d >= 0) pm_want = d; }
 
 // ---- the menu, and the glue ----
+static void gm_card(int i)		// a game's card, painted line by line once (no clear first: moving the pick doesn't blink)
+{
+	char d[2] = { (char)('1' + i), 0 }, t[24];
+	int y = 62 + i * 52, sel = i == gm_sel;
+	color_t bg = sel ? (SEL_ON ? C_SELBG : C_GROUP) : C_CARD, row[CARD_W];
+	put_u(put_s(t, "Best "), gm_best[i], 1, ' ');
+	gfx_item_t it[3] = { { &f_med, (int16_t)(CARD_X + 24 - gfx_text_w(&f_med, d) / 2), (int16_t)(y + 11), C_BG, d },
+			     { &f_med, CARD_X + 50, (int16_t)(y + 5), SEL_TX(C_TEXT, sel), gm_name[i] },
+			     { &f_tiny, CARD_X + 50, (int16_t)(y + 27), SEL_TX(C_DIM, sel), t } };
+	for (int line = 0; line < 46; line++) {
+		int e = line < 12 ? line : 45 - line < 12 ? 45 - line : 12, s = line - 7;
+		gfx_round_row(row, CARD_W, 12, e, bg, C_BG);
+		if (s >= 0 && s < 32) gfx_round_row_over(row + 8, 32, 8, s < 8 ? s : 31 - s < 8 ? 31 - s : 8, gm_col[i]);	// the number's tile
+		gfx_text_row(row, CARD_X, y + line, CARD_W, it, 3);
+		gfx_row(CARD_X, y + line, row, CARD_W);
+	}
+}
 static void games_menu(void)
 {
-	char t[80], *p;
 	app_title("Games");
-	for (int i = 0; i < GM_N; i++) {
-		int y = 62 + i * 52, sel = i == gm_sel;
-		color_t bg = sel ? (SEL_ON ? C_SELBG : C_GROUP) : C_CARD;
-		gfx_round(CARD_X, y, CARD_W, 46, 12, bg, C_BG);
-		gfx_round(CARD_X + 8, y + 7, 32, 32, 8, gm_col[i], bg);
-		t[0] = (char)('1' + i); t[1] = 0;
-		gfx_text_c(&f_med, CARD_X + 24, y + 11, t, C_BG, gm_col[i]);
-		gfx_text(&f_med, CARD_X + 50, y + 5, gm_name[i], SEL_TX(C_TEXT, sel), bg);
-		p = put_s(t, "Best "); put_u(p, gm_best[i], 1, ' ');
-		gfx_text(&f_tiny, CARD_X + 50, y + 27, t, SEL_TX(C_DIM, sel), bg);
-	}
+	for (int i = 0; i < GM_N; i++) gm_card(i);
 	gfx_text_c(&f_tiny, SAFE_W / 2, 284, "OK or 1-4 to play", C_DIM, C_BG);
 }
 static void game_start(int g)
@@ -465,7 +471,7 @@ static int games_back(void) { if (gm_cur == GM_MENU) return 0; gm_cur = GM_MENU;
 static void games_key(int k)
 {
 	if (gm_cur == GM_MENU) {
-		if (k == K_UP || k == K_DOWN) { gm_sel = (gm_sel + (k == K_UP ? GM_N - 1 : 1)) % GM_N; games_menu(); }
+		if (k == K_UP || k == K_DOWN) { int was = gm_sel; gm_sel = (gm_sel + (k == K_UP ? GM_N - 1 : 1)) % GM_N; gm_card(was); gm_card(gm_sel); }	// (the two cards that change)
 		else if (k >= K_1 && k <= K_4) game_start(k - K_1);
 		else if (k == K_OK) game_start(gm_sel);
 		return;
