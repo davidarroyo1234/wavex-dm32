@@ -4276,7 +4276,7 @@ void ui_tick(uint32_t ms)
 	  if (screen == S_APP && app_id == A_NET && !toast_ms && (net_hits() != net_seen || net_up() != net_was)) net_draw(0); }
 	call_tick(ms);
 	if (rf_atten_on() && !(screen == S_APP && app_id == A_HUNT)) { rf_atten(0); radio_retune(); }	// 1.5: Hunt's attenuator, Hunt's alone
-	if (radio_rpt_fail_take()) { beep_tone(660, 180); beep_tone(0, 60); beep_tone(440, 180); beep_tone(0, 60); beep_tone(330, 320); beep_done(); }	// the repeater didn't answer: three falling tones
+	if (radio_rpt_fail_take()) { beep_tone(660, 180); beep_tone(0, 60); beep_tone(330, 320); beep_done(); }	// the repeater didn't answer: two falling tones
 	{ static uint32_t ok_ms; if (radio_rpt_ok_take()) { beep_quick(1320, 60); ok_ms = 1; }	// it answered: one short high beep (in TX)
 	  else if (ok_ms && (ok_ms += ms) >= 400) { ok_ms = 0; voice_idle_check(); } }	// then the speaker off (dmr_poll doesn't while sending)
 	{	// End beep: a short tone when a signal heard for a second or more ends; and a warning 10 s before the TX limit
