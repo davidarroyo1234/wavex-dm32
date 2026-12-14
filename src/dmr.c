@@ -552,6 +552,8 @@ static void lc_to_txram_from(const uint8_t *lc, int checksum)
 }
 static void lc_to_txram(int checksum) { lc_to_txram_from(tx_lc, checksum); }
 static int wake_try, wait_ticks;
+static volatile int tx_woke;	// the repeater answered a wake-up (radio.c says so once)
+int dmr_tx_woke_take(void) { int w = tx_woke; tx_woke = 0; return w; }
 static void tx_tick(void)
 {
 	if (keyed && board_ticks() - key_t >= 40u * TICK_MS) { key_off(); keyed = 0; }	// the timer missed
@@ -567,7 +569,7 @@ static void tx_tick(void)
 	if (tx_state == T_WAKEWAIT) {			// listen for the repeater (the receiver following it)
 		if (wait_ticks == 1) { C7(0x400) = 0xC4; C7(0x408) = 0xC00000; C7(0x408) = 0x40; tc_agree = 0; }
 		else if (wait_ticks > 1) C7(0x408) = 0x40;
-		if (tc_locked()) { C7(0x408) = 0; tx_state = data_mode ? T_DATA : T_HDR1; return; }
+		if (tc_locked()) { C7(0x408) = 0; tx_state = data_mode ? T_DATA : T_HDR1; tx_woke = 1; return; }
 		if (++wait_ticks > 20) {		// 600 ms: again, three times in all
 			if (++wake_try >= 3) { tx_state = T_DONE; tx_failed = 1; C7(0x408) = 0; return; }
 			C7(0x400) = 0xC3; tx_state = T_WAKE1;
@@ -1092,6 +1094,16 @@ static void tx_watch(void)
 	uint32_t p = irq_off();
 	uint32_t now = board_ticks(), quiet = now - t_tick;
 	if (now - txk_t < quiet) quiet = now - txk_t;	// since the last slot tick, or the key-up if that was later
+	// Through a repeater the wake-up wait follows the repeater's slot clock (0xC4): a repeater that never answers
+	// gives no slot ticks, so tx_tick's 600 ms count never ran out and the radio stayed in TX with no error.
+	// Count it here by time instead: 700 ms without a tick in the wait is one wake-up not answered (three, then fail)
+	if (txing && repeater && (tx_state == T_WAKE1 || tx_state == T_WAKE2 || tx_state == T_WAKEWAIT) && quiet > 700u * TICK_MS) {
+		if (keyed) { key_off(); keyed = 0; }
+		if (++wake_try >= 3) { tx_state = T_DONE; tx_failed = 1; C7(0x408) = 0; txing = 0; rx_restart(); }
+		else { txk_t = now; C7(0x400) = 0xC3; C7(0x408) = 0; tx_state = T_WAKE1; }	// active timing: ticks again
+		irq_restore(p);
+		return;
+	}
 	if (txing && !repeater && quiet > 200u * TICK_MS) {
 		dmr_diag.stalls++;
 		if (keyed) { key_off(); keyed = 0; }

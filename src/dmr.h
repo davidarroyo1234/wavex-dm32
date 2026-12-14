@@ -34,6 +34,7 @@ int dmr_transmitting(void);
 void dmr_poll(void);			// main loop: codec work, receiver upkeep
 void dmr_set_repeater(int on);		// a repeater channel: aligned transmit, wake-up when not heard
 int dmr_tx_failed(void);			// the repeater didn't answer the wake-up
+int dmr_tx_woke_take(void);		// 1: the repeater answered a wake-up (once)
 void dmr_tx_cleanup(void);
 #define DMR_NMSG 32
 typedef struct { uint32_t src, dst; uint8_t group, mine; char text[64]; } dmr_msg_t;

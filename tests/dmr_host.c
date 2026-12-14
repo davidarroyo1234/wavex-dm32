@@ -317,10 +317,20 @@ static void test_repeater(uint32_t t0)
 	dead = 1;				// (whatever the reason: no slot ticks while it waits for the repeater)
 	CHECK(dmr_tx(1, 446000000, 0, 9, 1, 555555) == 1, "key-up");
 	CHECK(R(0x400) == 0xC3, "the wake-up in our own timing: %X", R(0x400));
-	run_ms(2000);
-	CHECK(dmr_diag.stalls == 0 && dmr_transmitting(), "left as it was: %u stalls, sending %d", dmr_diag.stalls, dmr_transmitting());
+	run_ms(1000);
+	CHECK(dmr_diag.stalls == 0 && dmr_transmitting(), "1 s: still waking it: %u stalls, sending %d", dmr_diag.stalls, dmr_transmitting());
 	dmr_tx(0, 0, 0, 0, 0, 0);
 	CHECK(!dmr_transmitting() && R(0x400) == 0xC4, "PTT up: receiving through the repeater again: %X", R(0x400));
+	// PTT held and the repeater never answers (out of range): three wake-ups of 700 ms, then it ends by itself as a
+	// repeater's failure ("Repeater didn't answer"); it used to stay in TX with no error for as long as PTT was held
+	dmr_tx(1, 446000000, 0, 9, 1, 555555);
+	run_ms(1900);
+	CHECK(dmr_transmitting(), "1.9 s: third wake-up still waiting");
+	run_ms(400);
+	CHECK(!dmr_transmitting() && dmr_tx_failed(), "2.3 s: ended, a repeater's failure (sending %d, failed %d)", dmr_transmitting(), dmr_tx_failed());
+	CHECK(!dmr_tx_woke_take(), "not an answer");
+	dmr_tx_cleanup();
+	CHECK(key_off_n >= key_on, "PA off: %d %d", key_on, key_off_n);
 	dmr_set_repeater(0);
 }
 

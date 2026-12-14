@@ -1863,6 +1863,7 @@ void radio_tick(uint32_t ms)
 			sms_tx = 0;
 			return;
 		}
+		if (txing && dmr_tx_woke_take()) { why = "Repeater answered"; changed = 1; }
 		if (txing) { tx_ms += ms; if (tot_s && tx_ms >= tot_s * 1000) { radio_ptt(0); why = "Transmit timeout"; changed = 1; } return; }
 		// 1.5 (GitHub #75): an answer owed to a stock radio (private call request, radio check, call alert, a confirmed
 		// text): only with Settings > DMR replies on, on a channel that transmits, not as the cable's hotspot or scanning
