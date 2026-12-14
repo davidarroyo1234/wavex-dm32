@@ -165,6 +165,7 @@ static void got_lc(const volatile uint8_t *lc, int how)	// FLCO 0 group, 3 priva
 // slot); a repeater's slot numbering from the CACH TC of its bursts (RadioFoundry's modem-hrc7000.md 5.3) ----
 static volatile uint32_t slot_tick, t_tick, tc_tick;
 static volatile uint8_t tc_est, tc_prev, tc_agree;
+static volatile uint32_t rpt_t;			// board_ticks of the last BS burst with our colour code (the repeater heard)
 static int repeater;
 #define SLOT_T	(30u * TICK_MS)
 static int new_slot(void)
@@ -179,6 +180,10 @@ static int new_slot(void)
 static void track_tc(uint32_t info)			// a BS burst deframed: its TC names its slot
 {
 	if (((info >> 2) & 3) != 1) { tc_agree = 0; return; }
+	// Only our repeater: a BS burst with another colour code (a neighbour on the same frequency, cc_any receive) is not
+	// the repeater answering us (RadioFoundry drops cc_other bursts before it counts the repeater as seen)
+	if ((int)((info >> 4) & 15) != cur_cc) return;
+	rpt_t = board_ticks();
 	uint32_t tc = (info >> 22) & 1;
 	int early = board_ticks() - t_tick < SLOT_T / 2;	// in a slot's first half: the previous slot's burst
 	uint32_t slot = slot_tick - (early ? 1u : 0u);
@@ -187,7 +192,10 @@ static void track_tc(uint32_t info)			// a BS burst deframed: its TC names its s
 	tc_prev = (uint8_t)tc; tc_tick = slot;
 	tc_est = (uint8_t)(early ? tc ^ 1 : tc);
 }
-static int tc_locked(void) { return tc_agree >= 4 && slot_tick - tc_tick <= 13; }	// heard in the last 390 ms
+// Heard in the last 390 ms, by the clock: slot ticks stop with the repeater's signal (passive timing), so a count of them
+// alone kept a repeater heard minutes ago (or on another channel) "up" for good. PTT then skipped the wake-up and keyed
+// blind into a silent channel with no error (RadioFoundry: repeater_up, the time since its outbound was last seen)
+static int tc_locked(void) { return tc_agree >= 4 && slot_tick - tc_tick <= 13 && board_ticks() - rpt_t <= 390u * TICK_MS; }
 void dmr_set_repeater(int on) { repeater = on; }
 
 // ---- DMR text messages (RadioFoundry's dmr-data.md 5; TS 102 361-1 / -3) ----
@@ -776,6 +784,7 @@ void dmr_start(uint32_t rx_hz, int cc, int ts)
 	// 1.3 test5: the newer RF section receives only the channel's color code (c7_dmr_cc says why); the classic one
 	// every code, as before. Tools > DMR check can set either on both (dmr_cc_mode 1 the channel's, 2 every code)
 	cur_cc = cc & 15;
+	tc_agree = 0; rpt_t = board_ticks() - 1000u * TICK_MS;	// a new channel: no repeater heard yet
 	cc_any = dmr_cc_mode == 2 || (dmr_cc_mode != 1 && rf.section != 'B');
 	dmr_diag.any = (uint8_t)cc_any;
 	c7_dmr_enter(cal_tx_center(), cal_modcal(rx_hz), cur_cc, cc_any);
@@ -831,6 +840,7 @@ int dmr_tx(int on, uint32_t tx_hz, int power, uint32_t dst, int group, uint32_t 
 		uint32_t p = irq_off();
 		if (!repeater) C7(0x400) = 0xC3;	// direct: active timing, we set the slot clock
 		else if (!tc_locked()) { C7(0x400) = 0xC3; tx_state = T_WAKE1; }	// the repeater isn't heard: wake it
+		else tx_woke = 1;			// up already: admitted at once (the OK beep, as RadioFoundry's talk permit)
 		// (through a heard repeater no LAYER2 write: in 0xC4 the TX slots already follow it)
 		C7(0x408) = 0;
 		txing = 1; txk_t = board_ticks(); txk_try = 0;
@@ -1101,6 +1111,14 @@ static void tx_watch(void)
 		if (keyed) { key_off(); keyed = 0; }
 		if (++wake_try >= 3) { tx_state = T_DONE; tx_failed = 1; C7(0x408) = 0; txing = 0; rx_restart(); }
 		else { txk_t = now; C7(0x400) = 0xC3; C7(0x408) = 0; tx_state = T_WAKE1; }	// active timing: ticks again
+		irq_restore(p);
+		return;
+	}
+	// Admitted, then the repeater went away (or its timing was never really there): through a repeater the slots follow
+	// its signal, and with none nothing goes out while the screen said TX. 1.5 s without a slot ends the over
+	if (txing && repeater && tx_state != T_DONE && quiet > 1500u * TICK_MS) {
+		if (keyed) { key_off(); keyed = 0; }
+		tx_state = T_DONE; tx_failed = 2; C7(0x408) = 0; txing = 0; rx_restart();
 		irq_restore(p);
 		return;
 	}

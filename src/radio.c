@@ -1864,11 +1864,11 @@ void radio_tick(uint32_t ms)
 			txing = 0; rv.tx = 0; changed = 1;
 			if (dmr_tx_failed()) rpt_fail = 1;
 			if (dmr_tx_failed() && roam_on && !vfo) { roam_bad_add(zone_chan(zone, idx)->rx); radio_roam_now(); }	// EA7JRS: left out for 5 min
-			why = dmr_tx_failed() ? "Repeater didn't answer" : sms_tx == 2 ? "Position sent" : sms_tx == 4 ? "" : sms_tx == 3 ? "Call update sent" : sms_tx ? "Message sent" : "Transmission ended";
+			why = dmr_tx_failed() == 2 ? "Repeater lost" : dmr_tx_failed() ? "Repeater didn't answer" : sms_tx == 2 ? "Position sent" : sms_tx == 4 ? "" : sms_tx == 3 ? "Call update sent" : sms_tx ? "Message sent" : "Transmission ended";
 			sms_tx = 0;
 			return;
 		}
-		if (txing && dmr_tx_woke_take()) { why = "Repeater answered"; rpt_ok = 1; changed = 1; }
+		if (txing && dmr_tx_woke_take()) { why = "Repeater OK"; rpt_ok = 1; changed = 1; }
 		if (txing) { tx_ms += ms; if (tot_s && tx_ms >= tot_s * 1000) { radio_ptt(0); why = "Transmit timeout"; changed = 1; } return; }
 		// 1.5 (GitHub #75): an answer owed to a stock radio (private call request, radio check, call alert, a confirmed
 		// text): only with Settings > DMR replies on, on a channel that transmits, not as the cable's hotspot or scanning

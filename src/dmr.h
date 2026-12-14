@@ -33,7 +33,7 @@ int dmr_tx(int on, uint32_t tx_hz, int power, uint32_t dst, int group, uint32_t 
 int dmr_transmitting(void);
 void dmr_poll(void);			// main loop: codec work, receiver upkeep
 void dmr_set_repeater(int on);		// a repeater channel: aligned transmit, wake-up when not heard
-int dmr_tx_failed(void);			// the repeater didn't answer the wake-up
+int dmr_tx_failed(void);			// 1 the repeater didn't answer the wake-up, 2 it was lost during the over
 int dmr_tx_woke_take(void);		// 1: the repeater answered a wake-up (once)
 void dmr_tx_cleanup(void);
 #define DMR_NMSG 32

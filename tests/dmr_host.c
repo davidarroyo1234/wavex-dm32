@@ -332,6 +332,30 @@ static void test_repeater(uint32_t t0)
 	dmr_tx_cleanup();
 	CHECK(key_off_n >= key_on, "PA off: %d %d", key_on, key_off_n);
 	dmr_set_repeater(0);
+	// the repeater heard (BS bursts with our colour code, TC alternating), then gone: up only while it is heard, by
+	// the clock. It used to stay "up" for good once the slot ticks stopped, and PTT keyed blind with no wake-up
+	fresh('A', 0, t0 + 5);
+	dmr_set_repeater(1);
+	sender_on();
+	for (int i = 0; i < 8; i++) { run_ms(30); deframed(INFO_VOICE(1, 1) | 4u | ((uint32_t)(i & 1) << 22)); }
+	CHECK(tc_locked(), "the repeater heard: up (agree %d)", tc_agree);
+	CHECK(dmr_tx(1, 446000000, 0, 9, 1, 555555) == 1 && dmr_tx_woke_take(), "PTT with the repeater up: admitted at once, the OK beep");
+	CHECK(R(0x400) != 0xC3, "no wake-up: %X", R(0x400));
+	dmr_tx(0, 0, 0, 0, 0, 0); dmr_tx_cleanup();
+	sender = 0; dead = 1;			// it goes quiet: no more slot ticks
+	idle_ms(2000);
+	CHECK(!tc_locked(), "2 s later: not up any more");
+	dmr_tx(1, 446000000, 0, 9, 1, 555555);
+	CHECK(R(0x400) == 0xC3 && !dmr_tx_woke_take(), "PTT then wakes it: %X", R(0x400));
+	dmr_tx(0, 0, 0, 0, 0, 0); dmr_tx_cleanup();
+	// a neighbour on the same frequency with another colour code is not our repeater
+	fresh('A', 0, t0 + 9);
+	dmr_set_repeater(1);
+	sender_on(); dead = 0;
+	for (int i = 0; i < 8; i++) { run_ms(30); deframed(INFO_VOICE(1, 2) | 4u | ((uint32_t)(i & 1) << 22)); }
+	CHECK(!tc_locked(), "colour code 2 on a CC 1 channel: not our repeater");
+	sender = 0;
+	dmr_set_repeater(0);
 }
 
 // 1.5 (GitHub #75): what Baofeng's own firmware and the other makes send to a radio by its ID, and the answers owed
